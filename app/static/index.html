@@ -31,6 +31,7 @@ nav button[aria-selected=true]{color:#fff;border-color:var(--hot)}
 .item{padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
 .item img{width:88px;height:50px;object-fit:cover;border-radius:5px;flex:none;background:#000}
 .item>div{flex:1;min-width:0}.title{overflow-wrap:anywhere}.sub{color:var(--dim);font-size:13px}
+.by{color:var(--hot);font-weight:600;overflow-wrap:anywhere}
 .err{color:#ff8d8d;font-size:13px;overflow-wrap:anywhere}
 .acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.acts button{padding:4px 9px;font-size:13px}
 progress{width:100%;height:5px;accent-color:var(--hot);display:block;margin-top:4px}
@@ -153,7 +154,7 @@ async function refresh(){
   draw();if(waiting&&!song)advance()}
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null));return e}
 const btn=(label,fn,cls='')=>el('button',{textContent:label,onclick:fn,className:cls});
-async function add(s){if((await api('POST','/api/queue',{id:s.id,title:s.title,channel:s.channel,duration:s.duration,query:s.query||''})).ok){toast('Entrou na fila');await refresh()}}
+async function add(s,by=''){if((await api('POST','/api/queue',{id:s.id,title:s.title,channel:s.channel,duration:s.duration,query:s.query||'',by})).ok){toast('Entrou na fila');await refresh()}}
 function status(s){
   if(s.status==='processing')return el('div',{className:'sub'},s.step+(s.progress!=null?` ${Math.round(s.progress*100)}%`:'…'),
     el('progress',s.progress!=null?{value:s.progress}:{}));
@@ -176,10 +177,10 @@ function draw(){
     empty='A fila está vazia';
     items=state.queue.map((e,i)=>{const s=state.songs[e.song];if(!s)return null;const on=e.entry===entry;
       return card(s,[!on&&s.status==='ready'&&btn('Cantar',()=>open(s.id,e.entry),'main'),
-        s.status==='error'&&btn('Tentar de novo',async()=>{await api('DELETE','/api/queue/'+e.entry);await add(s)}),
+        s.status==='error'&&btn('Tentar de novo',async()=>{await api('DELETE','/api/queue/'+e.entry);await add(s,e.by)}),
         i>0&&!on&&btn('Passar à frente',async()=>{await api('POST',`/api/queue/${e.entry}/top`);refresh()}),
         !on&&btn('Tirar',async()=>{await api('DELETE','/api/queue/'+e.entry);refresh()})].filter(Boolean),
-        on?el('div',{className:'sub',textContent:'Tocando agora'}):status(s))}).filter(Boolean)
+        el('div',{},e.by?el('div',{className:'by',textContent:e.by}):null,on?el('div',{className:'sub',textContent:'Tocando agora'}):status(s)))}).filter(Boolean)
   }else{
     empty='As músicas prontas ficam aqui';
     items=Object.values(state.songs).sort((a,b)=>a.title.localeCompare(b.title)).map(s=>card(s,[

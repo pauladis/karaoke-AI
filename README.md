@@ -58,7 +58,7 @@ Open **http://localhost**, or **http://localhost.karaoke** if you ran the option
 
 1. On the TV, open `http://karaoke.local`.
 2. Press **Tocar**. From then on, the queue plays by itself.
-3. Guests scan the QR code on the TV, which opens `/fila`. There they can search, see the queue and add songs.
+3. Guests scan the QR code on the TV, which opens `/fila`. There they can search, see the queue and add songs, with an optional name so everyone knows who asked for each one.
 
 There is no password: anyone on the network who opens the main address instead of `/fila` can control the player and delete songs.
 

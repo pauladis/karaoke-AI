@@ -37,7 +37,7 @@ SONGS.mkdir(parents=True, exist_ok=True)
 
 wake = threading.Condition(threading.RLock())  # protege songs e queue
 songs = {}
-queue = []  # [{"entry": id único, "song": id da música}]
+queue = []  # [{"entry": id único, "song": id da música, "by": quem adicionou ou ""}]
 
 
 def save(song):
@@ -172,6 +172,7 @@ class Add(BaseModel):
     channel: str = Field(default="", max_length=200)
     duration: float = 0
     query: str = Field(default="", max_length=200)  # o que a pessoa buscou; ajuda a achar a letra
+    by: str = Field(default="", max_length=40)  # quem pôs na fila, se quiser dizer
 
 
 class Lyrics(BaseModel):
@@ -215,14 +216,14 @@ def add(item: Add):
         if not song:
             if item.duration > MAX_SECONDS:
                 raise HTTPException(400, "Vídeo longo demais (máximo de 15 minutos)")
-            song = songs[item.id] = {**item.model_dump(), "status": "waiting", "step": None, "progress": None,
+            song = songs[item.id] = {**item.model_dump(exclude={"by"}), "status": "waiting", "step": None, "progress": None,
                                      "error": None, "offset": 0, "has_lyrics": False}
         elif song.pop("discard", False):  # pediu de novo antes de ela ser descartada
             pass
         elif song["status"] == "error":
             song.update(status="waiting", error=None)
         save(song)
-        queue.append({"entry": uuid.uuid4().hex, "song": item.id})
+        queue.append({"entry": uuid.uuid4().hex, "song": item.id, "by": " ".join(item.by.split())})
         save_queue()
         wake.notify()
 
