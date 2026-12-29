@@ -1,6 +1,7 @@
 """Busca de letras (LRCLIB) e alinhamento do texto com a voz isolada."""
 import json
 import re
+import time
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -16,6 +17,7 @@ MIN_SCORE = 0.4  # sem tempos para comparar, só aceita letra bem reconhecida
 # Nos testes: letra certa de 0,43 a 0,96; letra de outra música até 0,15.
 MIN_AGREEMENT = 0.3
 _model = None
+_uroman = None
 
 
 def plain(s):
@@ -24,14 +26,25 @@ def plain(s):
 
 
 def key(s):
-    return re.sub(r"[^a-z0-9]+", " ", plain(s)).strip()
+    return re.sub(r"[\W_]+", " ", plain(s)).strip()
 
 
 def clean_title(s):
     s = re.sub(r"[\(\[].*?[\)\]]", " ", s)
     s = re.sub(r"(?i)\b(ft|feat|part)\b\.?.*", " ", s)
-    s = re.sub(r"(?i)\b(clipe|v[ií]deo|audio|áudio|official|oficial|music video|lyrics?|ao vivo|legendado|hd|4k)\b", " ", s)
+    s = re.sub(r"(?i)\b(clipe|legendado|legendas?|letra|tradu[cç][aã]o|v[ií]deo|audio|áudio|official|oficial|music video|lyrics?|ao vivo|hd|4k)\b", " ", s)
     return re.sub(r"\s+", " ", s).strip(" -|")
+
+
+def romanize(text):
+    """Passa outros alfabetos para letras latinas, que o modelo reconhece e dá para cantar lendo."""
+    global _uroman
+    if not any(c.isalpha() and "LATIN" not in unicodedata.name(c, "LATIN") for c in text):
+        return text
+    if _uroman is None:
+        import uroman
+        _uroman = uroman.Uroman()
+    return "\n".join(_uroman.romanize_string(line) for line in text.splitlines())
 
 
 def has_words(line):
@@ -43,32 +56,46 @@ def parse_lrc(synced):
     return [(int(m) * 60 + float(s), t.strip()) for m, s, t in rows if has_words(t)]
 
 
-def search(title, channel="", artist="", track=""):
-    """Candidatas (texto, tempos das linhas ou None) cujo nome da música aparece no título do vídeo."""
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.load(r)
+        except (OSError, ValueError):
+            if attempt:
+                raise
+            time.sleep(2)
+
+
+def search(title, channel="", artist="", track="", query=""):
+    """Candidatas (texto, tempos das linhas ou None, se foi convertida de outro alfabeto) cujo nome da música aparece no título do vídeo."""
     base = clean_title(title)
     author = key(re.sub(r"(?i)( - topic|vevo)$", "", channel))
-    queries = [f"{track} {artist}" if track else "", base, "" if author in key(base) else f"{base} {author}"]
+    queries = [f"{track} {artist}" if track else "", base, "" if author in key(base) else f"{base} {author}", query]
+    # Títulos de vídeo trazem sobras; cada pedaço também é tentado sozinho.
+    queries += [p for p in re.split(r"\s[-–—|]\s|[|\"“”]", base) if len(key(p)) > 3]
     queries = list(dict.fromkeys(key(q) for q in queries if key(q)))
     haystack = f" {key(title)} {key(track)} "
     found, errors = {}, 0
     for q in queries:
         url = "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": q})
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=20) as r:
-                rows = json.load(r)
+            rows = fetch(url)
         except (OSError, ValueError):
             errors += 1
             continue
         for row in rows:
-            name, text = key(clean_title(row.get("trackName") or "")), row.get("plainLyrics") or ""
+            name, original = key(clean_title(row.get("trackName") or "")), row.get("plainLyrics") or ""
+            text = romanize(original)
+            converted = text != original
             if name and f" {name} " in haystack and text.strip():
-                timed = parse_lrc(row.get("syncedLyrics") or "")
+                timed = parse_lrc(romanize(row.get("syncedLyrics") or ""))
                 if timed:
                     times, text = [t for t, _ in timed], "\n".join(t for _, t in timed)
-                    found.setdefault((key(text), round(times[0]), round(times[-1])), (text, times))
+                    found.setdefault((key(text), round(times[0]), round(times[-1])), (text, times, converted))
                 else:
-                    found.setdefault(key(text), (text, None))
+                    found.setdefault(key(text), (text, None, converted))
     if errors == len(queries):
         raise ConnectionError("LRCLIB fora do ar")
     return list(found.values())
@@ -97,6 +124,7 @@ def emissions(vocals):
 def align(em, text):
     """Devolve (linhas com tempo por palavra, nota média, nota total) ou None se não couber."""
     vocab = MMS_FA.get_dict()
+    text = romanize(text)
     toks, lines = [], []
     for raw in text.splitlines():
         raw = re.sub(r"\[.*?\]", " ", raw).strip()
@@ -161,7 +189,7 @@ def repair(lines, times, offset):
 def best(em, candidates):
     """Linhas da candidata que melhor combina com a voz, ou None."""
     top, choice = 0, None
-    for text, times in candidates:
+    for text, times, converted in candidates:
         result = align(em, text)
         if not result:
             continue
@@ -170,11 +198,14 @@ def best(em, candidates):
         if score < MIN_SCORE and (agreement or 0) < MIN_AGREEMENT:
             continue
         rank = max(total, 1) * (0.5 + (0.5 if agreement is None else agreement))
+        if converted:  # entre iguais, prefere a letra que alguém já escreveu no nosso alfabeto
+            rank *= 0.8
         if rank > top:
-            top, choice = rank, (lines, times, offset, agreement)
+            top, choice = rank, (lines, times, offset, agreement, score)
     if not choice:
         return None
-    lines, times, offset, agreement = choice
-    if agreement and agreement >= 0.6:  # mesma gravação: os tempos prontos são confiáveis
+    lines, times, offset, agreement, score = choice
+    # Tempos prontos são confiáveis se é a mesma gravação, ou melhores que uma voz mal reconhecida.
+    if agreement and agreement >= (0.6 if score >= MIN_SCORE else MIN_AGREEMENT):
         repair(lines, times, offset)
     return lines

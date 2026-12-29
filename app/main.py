@@ -126,6 +126,7 @@ class Add(BaseModel):
     title: str = Field(default="", max_length=300)
     channel: str = Field(default="", max_length=200)
     duration: float = 0
+    query: str = Field(default="", max_length=200)  # o que a pessoa buscou; ajuda a achar a letra
 
 
 class Lyrics(BaseModel):

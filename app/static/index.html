@@ -144,7 +144,7 @@ async function refresh(){
   draw();if(waiting&&!song)advance()}
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null));return e}
 const btn=(label,fn,cls='')=>el('button',{textContent:label,onclick:fn,className:cls});
-async function add(s){if((await api('POST','/api/queue',{id:s.id,title:s.title,channel:s.channel,duration:s.duration})).ok){toast('Entrou na fila');await refresh()}}
+async function add(s){if((await api('POST','/api/queue',{id:s.id,title:s.title,channel:s.channel,duration:s.duration,query:s.query||''})).ok){toast('Entrou na fila');await refresh()}}
 function status(s){
   if(s.status==='processing')return el('div',{className:'sub'},s.step+(s.progress!=null?` ${Math.round(s.progress*100)}%`:'…'),
     el('progress',s.progress!=null?{value:s.progress}:{}));
@@ -183,7 +183,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.
 let searchNo=0;
 $('search').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const mine=++searchNo;
   tab='results';searching=true;draw();const r=await api('GET','/api/search?q='+encodeURIComponent(q));
-  if(mine!==searchNo)return;searching=false;if(r.ok)results=r.data;draw()};
+  if(mine!==searchNo)return;searching=false;if(r.ok)results=r.data.map(x=>({...x,query:q}));draw()};
 let editing=null;
 async function edit(s){
   editing=s.id;$('dlgt').textContent=s.title;$('txt').value='';$('dlg').showModal();
