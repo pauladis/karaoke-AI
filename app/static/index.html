@@ -34,7 +34,7 @@ nav button[aria-selected=true]{color:#fff;border-color:var(--hot)}
 .err{color:#ff8d8d;font-size:13px;overflow-wrap:anywhere}
 .acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.acts button{padding:4px 9px;font-size:13px}
 progress{width:100%;height:5px;accent-color:var(--hot);display:block;margin-top:4px}
-#guest{display:none;gap:14px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}#guest img{width:132px;height:132px;border-radius:6px;flex:none}#url{overflow-wrap:anywhere}
+#guest{display:flex;gap:14px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}#guest img{width:132px;height:132px;border-radius:6px;flex:none}
 #foot{padding:10px 14px;border-top:1px solid var(--line);display:none}
 button.danger{background:#4a1f25;color:#ffc9c9}button.danger:hover:not(:disabled){background:#6b2a33}
 .empty{color:var(--dim);padding:20px 0;text-align:center}
@@ -62,7 +62,7 @@ dialog textarea{width:100%;height:46vh;background:#0d0d12;border:1px solid var(-
   <form id="search"><input id="q" placeholder="Artista e música" aria-label="Buscar música" autocomplete="off"><button class="main">Buscar</button></form>
   <nav role="tablist"><button role="tab" data-tab="results">Busca</button><button role="tab" data-tab="queue">Fila</button><button role="tab" data-tab="library">Biblioteca</button></nav>
   <div id="list"></div>
-  <div id="guest"><img id="qr" alt="QR code para adicionar músicas pelo celular"><div>Aponte a câmera do celular para pôr músicas na fila<div class="sub" id="url"></div><div class="sub" id="pin"></div></div></div>
+  <div id="guest"><img src="/api/qr.svg" alt="QR code para adicionar músicas pelo celular"><div>Aponte a câmera do celular para pôr músicas na fila<div class="sub">ou abra http://karaoke.local/fila</div></div></div>
   <div id="foot"><button id="clear" class="danger">Limpar biblioteca</button></div>
 </aside>
 <dialog id="dlg"><h2 id="dlgt"></h2><div class="sub">Cole a letra, uma frase por linha. O tempo é acertado pela voz.</div>
@@ -208,8 +208,6 @@ async function edit(s){
 $('cancel').onclick=()=>$('dlg').close();
 $('send').onclick=async()=>{const text=$('txt').value.trim();if(!text)return;
   if((await api('POST',`/api/songs/${editing}/lyrics`,{text})).ok){$('dlg').close();toast('Sincronizando a letra');refresh()}};
-api('GET','/api/info').then(r=>{if(!r.ok)return;$('url').textContent=r.data.url;$('qr').src='/api/qr.svg';$('guest').style.display='flex';
-  if(r.data.pin)$('pin').textContent='PIN para abrir esta tela na TV: '+r.data.pin});
 frame();draw();refresh();setInterval(refresh,1500);
 </script>
 </body>

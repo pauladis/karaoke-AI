@@ -4,7 +4,6 @@ import ipaddress
 import json
 import os
 import re
-import secrets
 import shutil
 import socket
 import sys
@@ -13,7 +12,6 @@ import time
 import traceback
 import uuid
 from contextlib import asynccontextmanager
-from http.cookies import SimpleCookie
 from pathlib import Path
 
 import segno
@@ -23,6 +21,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.responses import PlainTextResponse
+from zeroconf import ServiceInfo, Zeroconf
 
 from . import pipeline
 
@@ -30,29 +29,15 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("KARAOKE_DATA") or ROOT / "data")
 SONGS = DATA / "songs"
 QUEUE = DATA / "queue.json"
-ACCESS = DATA / "access.json"
 STATIC = ROOT / "app" / "static"
 MAX_SECONDS = 15 * 60
-NAMES = {"localhost.karaoke", "localhost"}
-COOKIE = "karaoke"
-# O que qualquer celular da rede pode fazer. Todo o resto exige ser este PC ou ter digitado o PIN.
-GUEST = {("GET", "/fila"), ("GET", "/api/search"), ("GET", "/api/state"), ("POST", "/api/queue"),
-         ("POST", "/api/login")}
+NAMES = {"localhost.karaoke", "localhost", "karaoke.local"}
+ONLY_THIS_PC = "--local" in sys.argv
 SONGS.mkdir(parents=True, exist_ok=True)
 
 wake = threading.Condition(threading.RLock())  # protege songs e queue
 songs = {}
-pin_lock = threading.Lock()
 queue = []  # [{"entry": id único, "song": id da música}]
-
-
-def load_access():
-    if not ACCESS.exists():
-        pipeline.write_json(ACCESS, {"pin": f"{secrets.randbelow(10**6):06}", "token": secrets.token_urlsafe(32)})
-    return json.loads(ACCESS.read_text(encoding="utf8"))
-
-
-access = load_access()
 
 
 def save(song):
@@ -127,10 +112,23 @@ def worker():
                 save(song)
 
 
+def announce():
+    """Faz os aparelhos da rede encontrarem este PC pelo nome karaoke.local."""
+    ip = lan_ip()
+    try:
+        zc = Zeroconf(interfaces=[ip])
+        zc.register_service(ServiceInfo("_http._tcp.local.", "Karaoke._http._tcp.local.", port=80,
+                                        addresses=[socket.inet_aton(ip)], server="karaoke.local."))
+    except Exception:  # sem o nome, o endereço por IP e o QR code continuam valendo
+        traceback.print_exc()
+
+
 @asynccontextmanager
 async def lifespan(_):
     load()
     threading.Thread(target=worker, daemon=True).start()
+    if not ONLY_THIS_PC:
+        threading.Thread(target=announce, daemon=True).start()
     yield
 
 
@@ -139,10 +137,6 @@ def private_ip(text):
         return ipaddress.ip_address(text).is_private
     except ValueError:
         return False
-
-
-def is_this_pc(address):
-    return ipaddress.ip_address(address).is_loopback
 
 
 def lan_ip():
@@ -155,25 +149,16 @@ def lan_ip():
 
 
 class Gate:
-    """Recusa quem vem de fora da rede ou usa outro nome de site, e limita os convidados."""
+    """Recusa quem vem de fora da rede e sites que tentem apontar o nome deles para cá."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
-            headers = dict(scope["headers"])
-            host = headers.get(b"host", b"").decode("latin1").rsplit(":", 1)[0].lower()
+            host = dict(scope["headers"]).get(b"host", b"").decode("latin1").rsplit(":", 1)[0].lower()
             if not private_ip(scope["client"][0]) or not (host in NAMES or private_ip(host)):
                 return await PlainTextResponse("Acesso só pela rede local", 403)(scope, receive, send)
-            morsel = SimpleCookie(headers.get(b"cookie", b"").decode("latin1")).get(COOKIE)
-            trusted = is_this_pc(scope["client"][0]) or (
-                morsel and secrets.compare_digest(morsel.value.encode(), access["token"].encode()))
-            if not trusted and (scope["method"], scope["path"]) not in GUEST:
-                if scope["path"] == "/":
-                    page = FileResponse(STATIC / "entrar.html", headers={"Cache-Control": "no-store"})
-                    return await page(scope, receive, send)
-                return await PlainTextResponse("Só a tela principal pode fazer isso", 403)(scope, receive, send)
         await self.app(scope, receive, send)
 
 
@@ -187,10 +172,6 @@ class Add(BaseModel):
     channel: str = Field(default="", max_length=200)
     duration: float = 0
     query: str = Field(default="", max_length=200)  # o que a pessoa buscou; ajuda a achar a letra
-
-
-class Pin(BaseModel):
-    pin: str = Field(max_length=20)
 
 
 class Lyrics(BaseModel):
@@ -325,24 +306,9 @@ def clear():
     return {"freed_mb": round(size / 1e6), "processing": len(busy)}
 
 
-@app.post("/api/login")
-def login(body: Pin, response: Response):
-    with pin_lock:  # uma tentativa por vez, e errar custa um segundo
-        if not secrets.compare_digest(body.pin.strip().encode(), access["pin"].encode()):
-            time.sleep(1)
-            raise HTTPException(403, "PIN errado")
-    response.set_cookie(COOKIE, access["token"], max_age=365 * 86400, httponly=True, samesite="strict")
-
-
 def guest_url(request):
     port = request.url.port
     return f"http://{lan_ip()}{f':{port}' if port and port != 80 else ''}/fila"
-
-
-@app.get("/api/info")
-def info(request: Request):
-    """Endereço para os celulares; o PIN só aparece neste PC."""
-    return {"url": guest_url(request), "pin": access["pin"] if is_this_pc(request.client.host) else None}
 
 
 @app.get("/api/qr.svg")
@@ -365,4 +331,4 @@ def index():
 app.mount("/media", StaticFiles(directory=SONGS))
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1" if "--local" in sys.argv else "0.0.0.0", port=80, access_log=False)
+    uvicorn.run(app, host="127.0.0.1" if ONLY_THIS_PC else "0.0.0.0", port=80, access_log=False)

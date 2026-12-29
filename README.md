@@ -37,7 +37,7 @@ The AI models are downloaded the first time they are used (over 1 GB).
 
 ### Optional: the `localhost.karaoke` address
 
-Run this once and accept the administrator prompt. It adds the name to the Windows `hosts` file and opens port 80 to the local network only.
+Run this once and accept the administrator prompt. It adds the name to the Windows `hosts` file and opens port 80 and name discovery (UDP 5353) to the local network only.
 
 ```powershell
 Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\configurar-rede.ps1`""
@@ -52,15 +52,15 @@ Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy 
 Open **http://localhost**, or **http://localhost.karaoke** if you ran the optional step.
 
 - Add `--local` to accept connections from this PC only.
-- Other devices need the optional step above, which opens the port, and must use this PC's IP address. The `localhost.karaoke` name works only on this PC.
+- Other devices on the network open **http://karaoke.local**, once the optional step above has opened the ports. If a device does not support `.local` names (some TVs and older Android phones), use this PC's IP address. The `localhost.karaoke` name works only on this PC.
 
 ### At a party
 
-1. On the TV, open `http://<PC address>` and enter the PIN shown on the PC's screen. This is needed only once per device.
+1. On the TV, open `http://karaoke.local`.
 2. Press **Tocar**. From then on, the queue plays by itself.
-3. Guests scan the QR code on the TV, which opens `/fila`. There they can search, see the queue and add songs, and nothing else.
+3. Guests scan the QR code on the TV, which opens `/fila`. There they can search, see the queue and add songs.
 
-Only this PC and devices that entered the PIN can play, skip, remove or delete songs. The PIN is stored in `data/access.json`; delete that file and restart to get a new one.
+There is no password: anyone on the network who opens the main address instead of `/fila` can control the player and delete songs.
 
 ## Limitations
 

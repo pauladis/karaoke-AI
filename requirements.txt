@@ -11,3 +11,4 @@ uroman
 cutlet
 unidic-lite
 segno
+zeroconf
