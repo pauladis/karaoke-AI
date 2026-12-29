@@ -83,6 +83,7 @@ def search(title, channel="", artist="", track="", query="", voice_end=0):
     base = clean_title(title)
     author = key(re.sub(r"(?i)( - topic|vevo)$", "", channel))
     queries = [f"{track} {artist}" if track else "", base, "" if author in key(base) else f"{base} {author}", query]
+    queries.append(re.sub(r"(?i)\b(ost|soundtrack|opening|ending|abertura|encerramento|trilha sonora)\b", " ", base))
     # Títulos de vídeo trazem sobras; cada pedaço também é tentado sozinho.
     queries += [p for p in re.split(r"\s[-–—|/]\s|[|\"“”【】]", base) if len(key(p)) > 3]
     queries += [p for p in re.findall(r"[「『](.+?)[」』]", base)]
