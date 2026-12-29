@@ -1,0 +1,247 @@
+"""Servidor do karaokê na rede local. Rode com: python -m app.main (--local: só neste PC)"""
+import ipaddress
+import json
+import re
+import shutil
+import sys
+import threading
+import traceback
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.responses import PlainTextResponse
+
+from . import pipeline
+
+ROOT = Path(__file__).resolve().parent.parent
+SONGS = ROOT / "data" / "songs"
+QUEUE = ROOT / "data" / "queue.json"
+MAX_SECONDS = 15 * 60
+NAMES = {"localhost.karaoke", "localhost"}
+SONGS.mkdir(parents=True, exist_ok=True)
+
+wake = threading.Condition(threading.RLock())  # protege songs e queue
+songs = {}
+queue = []  # [{"entry": id único, "song": id da música}]
+
+
+def save(song):
+    folder = SONGS / song["id"]
+    folder.mkdir(exist_ok=True)
+    pipeline.write_json(folder / "meta.json", song)
+
+
+def save_queue():
+    pipeline.write_json(QUEUE, queue)
+
+
+def load():
+    for f in SONGS.glob("*/meta.json"):
+        song = json.loads(f.read_text(encoding="utf8"))
+        if song["status"] == "processing":  # o app fechou no meio
+            song["status"] = "waiting"
+        songs[song["id"]] = song
+    if QUEUE.exists():
+        queue.extend(e for e in json.loads(QUEUE.read_text(encoding="utf8")) if e["song"] in songs)
+
+
+def next_job():
+    order = [e["song"] for e in queue] + list(songs)
+    return next((songs[i] for i in order if i in songs and songs[i]["status"] == "waiting"), None)
+
+
+def worker():
+    while True:
+        with wake:
+            while not (song := next_job()):
+                wake.wait()
+            text = song.pop("new_lyrics", None)
+            song.update(status="processing", step="Preparando", progress=None, error=None)
+
+        def report(step, progress):
+            song.update(step=step, progress=progress)
+
+        folder, changes = SONGS / song["id"], {}
+        try:
+            if text == "":  # pedido para procurar de novo
+                if not pipeline.find_lyrics(song, folder, report):
+                    raise ValueError("Não achei uma letra que combine com a voz")
+                changes["has_lyrics"] = True
+            elif text is not None:
+                pipeline.set_lyrics(folder, text, report)
+                changes["has_lyrics"] = True
+            else:
+                changes["has_lyrics"] = pipeline.process(song, folder, report)
+            changes["status"] = "ready"
+        except Exception as e:
+            traceback.print_exc()
+            message = re.sub(r"\x1b\[[0-9;]*m", "", str(e))[:300] or type(e).__name__
+            # Se só a letra falhou, a música continua tocável.
+            changes = {"status": "ready" if text is not None else "error", "error": message}
+        with wake:
+            song.update(changes, step=None, progress=None)
+            save(song)
+
+
+@asynccontextmanager
+async def lifespan(_):
+    load()
+    threading.Thread(target=worker, daemon=True).start()
+    yield
+
+
+def private_ip(text):
+    try:
+        return ipaddress.ip_address(text).is_private
+    except ValueError:
+        return False
+
+
+class LocalNetworkOnly:
+    """Recusa quem vem de fora da rede e sites que tentem apontar o nome deles para cá."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            host = dict(scope["headers"]).get(b"host", b"").decode("latin1").rsplit(":", 1)[0].lower()
+            if not private_ip(scope["client"][0]) or not (host in NAMES or private_ip(host)):
+                return await PlainTextResponse("Acesso só pela rede local", 403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+app = FastAPI(lifespan=lifespan)
+app.add_middleware(LocalNetworkOnly)
+
+
+class Add(BaseModel):
+    id: str = Field(pattern=r"^[\w-]{11}$")
+    title: str = Field(default="", max_length=300)
+    channel: str = Field(default="", max_length=200)
+    duration: float = 0
+
+
+class Lyrics(BaseModel):
+    text: str = Field(min_length=1, max_length=20000)
+
+
+class Offset(BaseModel):
+    offset: float = Field(ge=-30, le=30)
+
+
+def get_song(song_id):
+    if song_id not in songs:
+        raise HTTPException(404, "Música não encontrada")
+    return songs[song_id]
+
+
+@app.get("/api/search")
+def search(q: str):
+    if not q.strip():
+        return []
+    try:
+        return pipeline.search_videos(q.strip()[:200])
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(502, "A busca no YouTube falhou. Tente de novo ou atualize o yt-dlp.")
+
+
+@app.get("/api/state")
+def state():
+    with wake:
+        hidden = ("new_lyrics",)
+        return {"queue": list(queue),
+                "songs": {i: {k: v for k, v in s.items() if k not in hidden} for i, s in songs.items()}}
+
+
+@app.post("/api/queue")
+def add(item: Add):
+    with wake:
+        song = songs.get(item.id)
+        if not song:
+            if item.duration > MAX_SECONDS:
+                raise HTTPException(400, "Vídeo longo demais (máximo de 15 minutos)")
+            song = songs[item.id] = {**item.model_dump(), "status": "waiting", "step": None, "progress": None,
+                                     "error": None, "offset": 0, "has_lyrics": False}
+        elif song["status"] == "error":
+            song.update(status="waiting", error=None)
+        save(song)
+        queue.append({"entry": uuid.uuid4().hex, "song": item.id})
+        save_queue()
+        wake.notify()
+
+
+@app.delete("/api/queue/{entry}")
+def remove(entry: str):
+    with wake:
+        gone = [e["song"] for e in queue if e["entry"] == entry]
+        queue[:] = [e for e in queue if e["entry"] != entry]
+        save_queue()
+        for i in gone:  # quem ainda nem começou a baixar sai de vez
+            if songs[i]["status"] == "waiting" and not (SONGS / i / "vocals.flac").exists() \
+                    and all(e["song"] != i for e in queue):
+                del songs[i]
+                shutil.rmtree(SONGS / i, ignore_errors=True)
+
+
+@app.post("/api/queue/{entry}/top")
+def to_top(entry: str):
+    with wake:
+        queue.sort(key=lambda e: e["entry"] != entry)
+        save_queue()
+
+
+@app.post("/api/songs/{song_id}/lyrics")
+def lyrics(song_id: str, body: Lyrics):
+    request_lyrics(song_id, body.text)
+
+
+@app.post("/api/songs/{song_id}/lyrics/search")
+def search_lyrics(song_id: str):
+    request_lyrics(song_id, "")
+
+
+def request_lyrics(song_id, text):
+    with wake:
+        song = get_song(song_id)
+        if song["status"] != "ready":
+            raise HTTPException(409, "Espere a música terminar de processar")
+        song.update(status="waiting", new_lyrics=text, error=None)
+        wake.notify()
+
+
+@app.post("/api/songs/{song_id}/offset")
+def offset(song_id: str, body: Offset):
+    with wake:
+        song = get_song(song_id)
+        song["offset"] = body.offset
+        save(song)
+
+
+@app.delete("/api/songs/{song_id}")
+def delete(song_id: str):
+    with wake:
+        if get_song(song_id)["status"] == "processing":
+            raise HTTPException(409, "A música está sendo processada")
+        del songs[song_id]
+        queue[:] = [e for e in queue if e["song"] != song_id]
+        save_queue()
+        shutil.rmtree(SONGS / song_id, ignore_errors=True)
+
+
+@app.get("/")
+def index():
+    return FileResponse(ROOT / "app" / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+app.mount("/media", StaticFiles(directory=SONGS))
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1" if "--local" in sys.argv else "0.0.0.0", port=80, access_log=False)

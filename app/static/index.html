@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Karaokê</title>
+<style>
+:root{--bg:#0d0d12;--panel:#17171f;--line:#2b2b38;--dim:#a2a2b5;--hot:#ffd23f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#fff;font:15px/1.4 system-ui;height:100vh;display:grid;grid-template-columns:1fr 380px}
+button,input,textarea{font:inherit;color:inherit}
+button{background:#2a2a38;border:0;border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover:not(:disabled){background:#3a3a4c}button:disabled{opacity:.4;cursor:default}
+button.main{background:var(--hot);color:#1a1500;font-weight:600}button.main:hover:not(:disabled){background:#ffe07a}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+#stage{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+video{flex:1;min-height:0;width:100%;background:#000}
+#lyrics{text-align:center;padding:14px 20px;min-height:128px}
+#cur{font-size:clamp(24px,3.6vw,54px);font-weight:700;line-height:1.2}#cur .on{color:var(--hot)}
+#next{font-size:clamp(16px,1.9vw,28px);color:var(--dim);margin-top:6px}
+#bar{display:flex;gap:14px;align-items:center;padding:10px 16px;background:var(--panel);flex-wrap:wrap}
+#seek{flex:1;min-width:120px}#bar label{display:flex;gap:6px;align-items:center;color:var(--dim)}
+#vol{width:90px}input[type=range]{accent-color:var(--hot)}
+input[type=number]{width:64px;background:#0d0d12;border:1px solid var(--line);border-radius:6px;padding:4px}
+aside{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+form{display:flex;gap:8px;padding:14px}
+#q{flex:1;min-width:0;background:#0d0d12;border:1px solid var(--line);border-radius:7px;padding:8px 10px}
+nav{display:flex;border-bottom:1px solid var(--line);padding:0 8px}
+nav button{background:none;border-radius:0;color:var(--dim);border-bottom:2px solid transparent}
+nav button[aria-selected=true]{color:#fff;border-color:var(--hot)}
+#list{overflow-y:auto;flex:1;padding:6px 14px}
+.item{padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
+.item img{width:88px;height:50px;object-fit:cover;border-radius:5px;flex:none;background:#000}
+.item>div{flex:1;min-width:0}.title{overflow-wrap:anywhere}.sub{color:var(--dim);font-size:13px}
+.err{color:#ff8d8d;font-size:13px;overflow-wrap:anywhere}
+.acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.acts button{padding:4px 9px;font-size:13px}
+progress{width:100%;height:5px;accent-color:var(--hot);display:block;margin-top:4px}
+.empty{color:var(--dim);padding:20px 0;text-align:center}
+dialog{background:var(--panel);color:#fff;border:1px solid var(--line);border-radius:12px;width:min(560px,92vw)}
+dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}
+dialog textarea{width:100%;height:46vh;background:#0d0d12;border:1px solid var(--line);border-radius:7px;padding:10px;margin:10px 0}
+.row{display:flex;gap:8px;justify-content:flex-end}
+#toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#fff;color:#111;padding:9px 16px;border-radius:8px;display:none;z-index:5}
+@media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh 1fr}aside{border-left:0}}
+</style>
+</head>
+<body>
+<main id="stage">
+  <video id="v" muted playsinline></video>
+  <div id="lyrics"><div id="cur">Escolha uma música</div><div id="next"></div></div>
+  <div id="bar">
+    <button id="play" class="main" disabled>Tocar</button><button id="skip" disabled>Próxima</button>
+    <span id="time">0:00</span><input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Posição" disabled>
+    <label>Voz <input id="vol" type="range" min="0" max="100"><span id="volv"></span></label>
+    <label title="Positivo atrasa a letra, negativo adianta">Letra <input id="off" type="number" step="0.1" value="0" disabled> s</label>
+    <button id="full">Tela cheia</button>
+  </div>
+</main>
+<aside>
+  <form id="search"><input id="q" placeholder="Artista e música" aria-label="Buscar música" autocomplete="off"><button class="main">Buscar</button></form>
+  <nav role="tablist"><button role="tab" data-tab="results">Busca</button><button role="tab" data-tab="queue">Fila</button><button role="tab" data-tab="library">Biblioteca</button></nav>
+  <div id="list"></div>
+</aside>
+<dialog id="dlg"><h2 id="dlgt"></h2><div class="sub">Cole a letra, uma frase por linha. O tempo é acertado pela voz.</div>
+  <textarea id="txt" aria-label="Letra"></textarea>
+  <div class="row"><button id="cancel">Cancelar</button><button id="send" class="main">Sincronizar</button></div></dialog>
+<div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id), v=$('v');
+let state={queue:[],songs:{}}, results=null, tab='queue', searching=false, drawn='';
+
+// ---------- Player: o áudio é o relógio, vídeo e letra seguem ----------
+let ctx,gain,bufs=null,src=[],lines=[],playing=false,pos=0,t0=0,shown=null;
+let song=null,entry=null,loading=0,waiting=false; // waiting: a fila continua sozinha quando a próxima ficar pronta
+const now=()=>playing?Math.max(pos,pos+ctx.currentTime-t0):pos;
+function audio(){
+  if(!ctx){ctx=new AudioContext();gain=ctx.createGain();gain.gain.value=$('vol').value/100;gain.connect(ctx.destination)}
+  return ctx.resume()}
+function stop(){pos=now();playing=false;src.forEach(s=>{s.onended=null;s.stop()});src=[];v.pause();$('play').textContent='Tocar'}
+async function start(){
+  if(!bufs||playing)return;const mine=bufs;await audio();if(bufs!==mine||playing)return;
+  if(pos>=bufs[0].duration-.1)pos=0;
+  t0=ctx.currentTime+.05;
+  src=bufs.map((b,i)=>{const s=ctx.createBufferSource();s.buffer=b;s.connect(i?gain:ctx.destination);s.start(t0,pos);return s});
+  src[0].onended=finish;playing=true;v.currentTime=pos;v.play().catch(()=>{});$('play').textContent='Pausar'}
+function unload(msg){
+  stop();loading++;bufs=null;song=null;entry=null;lines=[];pos=0;shown=null;v.removeAttribute('src');v.load();
+  for(const i of['play','seek','off'])$(i).disabled=true;$('cur').textContent=msg;$('next').textContent=''}
+async function open(id,ent){
+  unload('Carregando…');waiting=false;const mine=loading;song=id;entry=ent||null;draw();
+  try{
+    audio();
+    const base=`/media/${id}/`,s=state.songs[id];
+    const get=async f=>{const r=await fetch(base+f,{cache:'no-cache'});if(!r.ok)throw Error('não achei '+f);return r};
+    const [a,b,l]=await Promise.all([get('no_vocals.flac').then(r=>r.arrayBuffer()),get('vocals.flac').then(r=>r.arrayBuffer()),
+      s.has_lyrics?get('lyrics.json').then(r=>r.json()):[]]);
+    const d=await Promise.all([a,b].map(x=>ctx.decodeAudioData(x)));
+    if(mine!==loading)return;
+    bufs=d;lines=l;v.src=base+'clip.mp4';$('seek').max=d[0].duration;$('off').value=s.offset;
+    for(const i of['play','seek','off'])$(i).disabled=false;
+    shown=null;start()
+  }catch(e){if(mine===loading){unload('Erro ao abrir: '+e.message);draw()}}}
+async function finish(){
+  const done=entry;unload('♪');waiting=true;
+  if(done){await api('DELETE','/api/queue/'+done);await refresh()}
+  advance()}
+function advance(){
+  const e=state.queue.find(e=>state.songs[e.song]?.status==='ready');
+  if(e)return open(e.song,e.entry);
+  if(state.queue.some(e=>['waiting','processing'].includes(state.songs[e.song]?.status))){$('cur').textContent='Preparando a próxima música…'}
+  else{waiting=false;$('cur').textContent='Fim da fila. Escolha outra música'}
+  draw()}
+function frame(){
+  if(bufs){
+    const t=now(),l=t-(+$('off').value||0);
+    if(playing&&!v.seeking&&v.readyState>1&&Math.abs(v.currentTime-t)>.15)v.currentTime=t;
+    let i=-1;while(i+1<lines.length&&lines[i+1].start-1<=l&&(i<0||l>=Math.min(lines[i].end,lines[i+1].start-.1)))i++;
+    if(i!==shown){shown=i;
+      $('cur').replaceChildren(...(i<0?[lines.length?'♪':'Sem letra']:lines[i].words.flatMap(w=>{const s=document.createElement('span');s.textContent=w.w;return[s,' ']})));
+      $('next').textContent=lines[i+1]?.text||''}
+    if(i>=0)[...$('cur').children].forEach((s,k)=>s.classList.toggle('on',l>=lines[i].words[k].start));
+    $('time').textContent=clock(t);$('seek').value=t}
+  requestAnimationFrame(frame)}
+$('play').onclick=()=>playing?stop():start();
+$('skip').onclick=finish;
+$('seek').oninput=e=>{const p=playing;if(p)stop();pos=+e.target.value;v.currentTime=pos;if(p)start()};
+$('vol').value=localStorage.voz??10;
+$('vol').oninput=()=>{const x=$('vol').value;localStorage.voz=x;$('volv').textContent=x+'%';if(gain)gain.gain.value=x/100};$('vol').oninput();
+$('off').onchange=async()=>{const x=+$('off').value||0;if(song)await api('POST',`/api/songs/${song}/offset`,{offset:x})};
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('stage').requestFullscreen();
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('input,textarea,button,dialog')&&bufs){e.preventDefault();$('play').click()}});
+
+// ---------- Busca, fila e biblioteca ----------
+const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+function toast(m){$('toast').textContent=m;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',3500)}
+async function api(method,url,body){
+  try{
+    const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body&&JSON.stringify(body)});
+    const j=await r.json().catch(()=>null);
+    if(!r.ok)throw Error(typeof j?.detail==='string'?j.detail:'Erro '+r.status);
+    return{ok:true,data:j}
+  }catch(e){toast(e instanceof TypeError?'O servidor do karaokê não respondeu':e.message);return{ok:false}}}
+async function refresh(){
+  try{const r=await fetch('/api/state');if(r.ok)state=await r.json()}catch{return}
+  draw();if(waiting&&!song)advance()}
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null));return e}
+const btn=(label,fn,cls='')=>el('button',{textContent:label,onclick:fn,className:cls});
+async function add(s){if((await api('POST','/api/queue',{id:s.id,title:s.title,channel:s.channel,duration:s.duration})).ok){toast('Entrou na fila');await refresh()}}
+function status(s){
+  if(s.status==='processing')return el('div',{className:'sub'},s.step+(s.progress!=null?` ${Math.round(s.progress*100)}%`:'…'),
+    el('progress',s.progress!=null?{value:s.progress}:{}));
+  if(s.status==='waiting')return el('div',{className:'sub',textContent:'Esperando para processar'});
+  if(s.error)return el('div',{className:'err',textContent:s.error});
+  if(!s.has_lyrics)return el('div',{className:'sub',textContent:'Sem letra'})}
+const card=(s,acts,extra)=>el('div',{className:'item'},el('img',{src:`https://i.ytimg.com/vi/${s.id}/mqdefault.jpg`,alt:'',loading:'lazy'}),
+  el('div',{},el('div',{className:'title',textContent:s.title}),el('div',{className:'sub',textContent:[s.channel,clock(s.duration)].filter(Boolean).join(' · ')}),extra,el('div',{className:'acts'},...acts)));
+function draw(){
+  $('skip').disabled=!song&&!state.queue.length;
+  const sig=JSON.stringify([tab,searching,results,state,song,entry]);if(sig===drawn)return;drawn=sig;
+  document.querySelectorAll('nav button').forEach(b=>{b.setAttribute('aria-selected',b.dataset.tab===tab);
+    if(b.dataset.tab==='queue')b.textContent=`Fila (${state.queue.length})`});
+  let items=[],empty='';
+  if(tab==='results'){
+    empty=searching?'Buscando…':results?'Nada encontrado':'Busque uma música para começar';
+    items=searching?[]:(results||[]).map(r=>card(r,[btn('Pôr na fila',()=>add(r),'main')],
+      state.songs[r.id]?.status==='ready'?el('div',{className:'sub',textContent:'Já está na biblioteca'}):null))
+  }else if(tab==='queue'){
+    empty='A fila está vazia';
+    items=state.queue.map((e,i)=>{const s=state.songs[e.song];if(!s)return null;const on=e.entry===entry;
+      return card(s,[!on&&s.status==='ready'&&btn('Cantar',()=>open(s.id,e.entry),'main'),
+        s.status==='error'&&btn('Tentar de novo',async()=>{await api('DELETE','/api/queue/'+e.entry);await add(s)}),
+        i>0&&!on&&btn('Passar à frente',async()=>{await api('POST',`/api/queue/${e.entry}/top`);refresh()}),
+        !on&&btn('Tirar',async()=>{await api('DELETE','/api/queue/'+e.entry);refresh()})].filter(Boolean),
+        on?el('div',{className:'sub',textContent:'Tocando agora'}):status(s))}).filter(Boolean)
+  }else{
+    empty='As músicas prontas ficam aqui';
+    items=Object.values(state.songs).sort((a,b)=>a.title.localeCompare(b.title)).map(s=>card(s,[
+      s.status==='ready'&&btn('Cantar',()=>open(s.id),'main'),btn('Pôr na fila',()=>add(s)),
+      s.status==='ready'&&!s.has_lyrics&&btn('Buscar letra',async()=>{await api('POST',`/api/songs/${s.id}/lyrics/search`);refresh()}),
+      s.status==='ready'&&btn(s.has_lyrics?'Trocar letra':'Colar letra',()=>edit(s)),
+      s.status!=='processing'&&s.id!==song&&btn('Apagar',async()=>{if(confirm(`Apagar "${s.title}" do computador?`)){await api('DELETE','/api/songs/'+s.id);refresh()}})].filter(Boolean),status(s)))}
+  $('list').replaceChildren(...(items.length?items:[el('div',{className:'empty',textContent:empty})]))}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;draw()});
+let searchNo=0;
+$('search').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const mine=++searchNo;
+  tab='results';searching=true;draw();const r=await api('GET','/api/search?q='+encodeURIComponent(q));
+  if(mine!==searchNo)return;searching=false;if(r.ok)results=r.data;draw()};
+let editing=null;
+async function edit(s){
+  editing=s.id;$('dlgt').textContent=s.title;$('txt').value='';$('dlg').showModal();
+  if(s.has_lyrics)try{const l=await(await fetch(`/media/${s.id}/lyrics.json`,{cache:'no-cache'})).json();
+    if(editing===s.id&&!$('txt').value)$('txt').value=l.map(x=>x.text).join('\n')}catch{}}
+$('cancel').onclick=()=>$('dlg').close();
+$('send').onclick=async()=>{const text=$('txt').value.trim();if(!text)return;
+  if((await api('POST',`/api/songs/${editing}/lyrics`,{text})).ok){$('dlg').close();toast('Sincronizando a letra');refresh()}};
+frame();draw();refresh();setInterval(refresh,1500);
+</script>
+</body>
+</html>
