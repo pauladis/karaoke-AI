@@ -1,309 +1,82 @@
-# 🎤 Karaoke AI (Real-Time Web Karaoke Engine)
+# 🎤 Karaoke AI
 
-A real-time, AI-powered karaoke experience built on top of YouTube, focused on **smooth user experience**, **low latency**, and **interactive feedback**.
+A karaoke app that runs entirely on your own PC. Search for a song, and it downloads the video, turns the original vocals down, and shows lyrics that light up word by word.
 
-This project is designed as a **frontend-first, real-time system**, with optional backend support for scoring and data processing.
+The interface is in Portuguese.
 
----
+## Features
 
-## 🚀 Vision
+- **Search** YouTube from the app and add songs to a queue
+- **Vocals at 10%**, instruments at full volume, with a slider to change it while singing
+- **Synchronized lyrics**, timed against the singer's voice in that specific video
+- **Queue** that processes songs in the background and plays the next one automatically
+- **Library** of processed songs, ready to play instantly
+- **Manual fixes**: paste or replace lyrics, or shift their timing
 
-Deliver a seamless karaoke experience where:
+## How it works
 
-* 🎬 Users can sing along to any song instantly
-* ⚡ Lyrics and feedback are synchronized in real time
-* 🧠 AI scoring provides meaningful results after the performance
-* 🎉 The experience feels smooth, responsive, and fun
+1. `yt-dlp` downloads the video (up to 1080p, 15 minutes at most).
+2. [Demucs](https://github.com/adefossez/demucs) splits the audio into vocals and instruments.
+3. [LRCLIB](https://lrclib.net) provides candidate lyrics.
+4. A speech model (torchaudio `MMS_FA`) aligns each candidate with the isolated vocals. The best match wins, and lyrics that do not fit the voice are rejected.
+5. The browser plays both audio tracks in sync. Audio is the clock; video and lyrics follow it.
 
----
+Processing runs on the CPU, with no GPU needed. On a Ryzen 9 5900X, a new song takes roughly 3 minutes plus the download. Each song is processed only once.
 
-## ⚙️ Core Principles
+## Setup (Windows)
 
-### 1. Real-Time First
+You need Python 3.12 and [FFmpeg](https://ffmpeg.org) on the `PATH`. In the project folder:
 
-All critical interactions happen in real time on the client:
-
-* Video playback
-* Lyrics synchronization
-* Microphone capture
-* UI updates
-
-### 2. Non-Blocking UX
-
-* No heavy processing during playback
-* All expensive operations are deferred (post-processing)
-
-### 3. Asynchronous Intelligence
-
-* Scoring happens after the song ends
-* Results are computed as fast as possible (target: <5s)
-
-### 4. External Content Orchestration
-
-* YouTube is used via **official embed only**
-* No downloading or modifying media
-
----
-
-## 🧱 Architecture Overview
-
-```
-Frontend (React / Web App)
-   ↓
-YouTube IFrame API (video source)
-
-Frontend Responsibilities:
-   ├── Video control (YouTube API)
-   ├── Lyrics synchronization
-   ├── Microphone capture (Web Audio API)
-   ├── Real-time UI feedback
-   └── Audio buffering (user voice)
-
-Backend (FastAPI - optional but recommended):
-   ├── Lyrics fetching + caching
-   ├── Audio processing (post-song)
-   ├── Scoring engine
-   └── Session management
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
----
+The AI models are downloaded the first time they are used (over 1 GB).
 
-## 🔄 Execution Flow
+### Optional: the `localhost.karaoke` address
 
-### During Playback (Real-Time Loop)
+Run this once and accept the administrator prompt. It adds the name to the Windows `hosts` file and opens port 80 to the local network only.
 
-1. User selects a song
-2. Video loads via YouTube embed
-3. Real-time loop starts:
-
-```
-requestAnimationFrame loop:
-   → getCurrentTime()
-   → update lyrics
-   → capture mic input
-   → update UI
+```powershell
+Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\configurar-rede.ps1`""
 ```
 
-4. User sings while:
+## Running
 
-   * Lyrics are synced
-   * UI provides lightweight feedback
-
----
-
-### After Playback (Post-Processing)
-
-1. Song ends
-
-2. Recorded audio is sent to backend
-
-3. Backend processes:
-
-   * Pitch detection
-   * Timing alignment
-   * Stability analysis
-
-4. Score is returned:
-
-```
-Total Score
-Pitch Accuracy
-Timing Accuracy
-Confidence / Stability
+```powershell
+.venv\Scripts\python.exe -m app.main
 ```
 
-⏱ Target: **as fast as possible (<5s ideal)**
+Open **http://localhost**, or **http://localhost.karaoke** if you ran the optional step.
 
----
+- Add `--local` to accept connections from this PC only.
+- Other devices on the network can use this PC's IP address, once the optional step has opened the port. The name works only on this PC.
+- There is no password: anyone on the network can change the queue and delete songs.
 
-## 🎤 Audio Processing Strategy
+## Limitations
 
-### During Song (Client-Side)
+- **Languages:** Portuguese and English are the focus. Other alphabets are converted to Latin letters, with mixed results; Japanese is likely to come out wrong.
+- **Lyrics timing:** when the voice is hard to recognize, lines use LRCLIB's timing and the word highlight is approximate.
+- **Vocal removal** is not perfect, and traces of the voice may remain.
+- **Downloads** can break when YouTube changes. Updating usually helps:
 
-* Capture audio using **Web Audio API**
-* Store chunks in memory
-* No heavy processing
-
-### After Song
-
-* Send full audio buffer to backend
-* Perform analysis using:
-
-  * librosa / CREPE (pitch detection)
-  * custom scoring logic
-
----
-
-## 📜 Lyrics System
-
-### MVP
-
-* Use timestamped lyrics (LRC format)
-
-```json
-[
-  { "time": 12.3, "text": "Hello, it's me" }
-]
+```powershell
+.venv\Scripts\python.exe -m pip install -U yt-dlp
 ```
 
-### Rendering
+## Project layout
 
-* Sync using video time (`getCurrentTime`)
-* Render via Canvas or DOM overlay
+| Path | Contents |
+| --- | --- |
+| `app/main.py` | Web server, queue and library |
+| `app/pipeline.py` | Download and vocal separation |
+| `app/lyrics.py` | Lyrics search and alignment |
+| `app/static/index.html` | Player and interface |
+| `data/` | Your songs and queue (not in git) |
 
----
+## Legal
 
-## 🧠 Scoring System
+For personal use. Downloading from YouTube goes against its Terms of Service, and songs and lyrics are protected by copyright. Do not redistribute the files this app creates.
 
-### Metrics
-
-* 🎯 Pitch Accuracy
-* ⏱ Timing Alignment
-* 🎤 Vocal Stability
-
-### Strategy
-
-* Analyze full performance post-song
-* Compare user pitch vs expected melody (approximation)
-* Compute weighted score:
-
-```
-score =
-  0.5 * pitch +
-  0.3 * timing +
-  0.2 * stability
-```
-
----
-
-## ⚡ UX Design Decisions
-
-### Real-Time Feedback (Lightweight)
-
-During playback:
-
-* “🔥 Great!”
-* “🎯 On pitch”
-* “⚠️ Try higher”
-
-→ Based on simple heuristics (volume + rough pitch)
-
----
-
-### Post-Song Feedback (Accurate)
-
-After playback:
-
-* Show detailed scoring
-* Animate results for better engagement
-
----
-
-### Smooth Transitions
-
-* Freeze UI at song end
-* Show “Analyzing…” state
-* Display results with animation
-
----
-
-## 🧩 Key Design Patterns
-
-### 1. Single Source of Truth
-
-* Video time drives everything
-
-### 2. Event-Driven Flow
-
-```
-onSongStart → startRecording
-onSongEnd → processAudio
-onScoreReady → renderResults
-```
-
-### 3. Frontend-Heavy Architecture
-
-* Real-time logic stays in browser
-* Backend is optional support layer
-
-### 4. Web Workers
-
-* Offload audio processing
-* Prevent UI blocking
-
----
-
-## 🛠️ Tech Stack
-
-### Frontend
-
-* React
-* Web Audio API
-* YouTube IFrame API
-* Canvas / DOM overlays
-* Web Workers
-
-### Backend
-
-* FastAPI
-* Python (librosa / CREPE)
-* Redis (optional caching)
-
----
-
-## 📦 MVP Scope
-
-### Phase 1
-
-* [ ] YouTube embed + search
-* [ ] Lyrics sync (basic)
-* [ ] Mic capture
-* [ ] Playback UI
-
-### Phase 2
-
-* [ ] Audio recording buffer
-* [ ] Backend scoring
-* [ ] Score display
-
-### Phase 3
-
-* [ ] Real-time feedback
-* [ ] UI polish
-* [ ] Performance improvements
-
----
-
-## ⚠️ Legal Notes
-
-* Uses YouTube via official embed only
-* Does not download or modify media
-* Lyrics may be subject to copyright
-* Intended for personal / experimental use
-
----
-
-## 🎯 Future Ideas
-
-* Multiplayer sessions
-* Voice ranking system
-* AI-generated vocal coaching
-* Real-time pitch visualization
-* Mobile optimization
-
----
-
-## 💡 Final Thought
-
-This project is not just karaoke.
-
-It is a **real-time interactive media system** combining:
-
-* streaming
-* audio processing
-* and user interaction
-
-The goal is not perfection —
-the goal is **a smooth, fun, and responsive experience**.
-
----
+Code licensed under the [Apache License 2.0](LICENSE).
