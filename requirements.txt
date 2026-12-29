@@ -8,3 +8,5 @@ yt-dlp
 fastapi
 uvicorn
 uroman
+cutlet
+unidic-lite

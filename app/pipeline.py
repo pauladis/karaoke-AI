@@ -97,7 +97,8 @@ def process(song, folder, report):
 
 def find_lyrics(song, folder, report, artist="", track=""):
     report("Procurando a letra", None)
-    candidates = lyrics.search(song["title"], song["channel"], artist, track, song.get("query", ""))
+    candidates = lyrics.search(song["title"], song["channel"], artist, track, song.get("query", ""),
+                               lyrics.last_voice(folder / "vocals.flac"))
     report("Sincronizando a letra", None)
     lines = lyrics.best(load_emissions(folder), candidates) if candidates else None
     if lines:

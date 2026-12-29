@@ -11,6 +11,8 @@ import torch
 import torchaudio
 from torchaudio.pipelines import MMS_FA
 
+from . import japanese
+
 HOP = 320  # amostras por quadro do modelo, a 16 kHz
 MIN_SCORE = 0.4  # sem tempos para comparar, só aceita letra bem reconhecida
 # Fração das linhas em que o alinhamento concorda com os tempos do LRCLIB.
@@ -41,6 +43,9 @@ def romanize(text):
     global _uroman
     if not any(c.isalpha() and "LATIN" not in unicodedata.name(c, "LATIN") for c in text):
         return text
+    if japanese.KANA.search(text):
+        parts = (re.match(r"((?:\[[^\]]*\]\s*)*)(.*)", line) for line in text.splitlines())
+        return "\n".join(m[1] + japanese.romaji(m[2]) for m in parts)
     if _uroman is None:
         import uroman
         _uroman = uroman.Uroman()
@@ -68,15 +73,22 @@ def fetch(url):
             time.sleep(2)
 
 
-def search(title, channel="", artist="", track="", query=""):
+def query_text(s):
+    s = plain(s) if s.isascii() or not re.search(r"[^\u0000-\u024f]", s) else s
+    return re.sub(r"[\W_]+", " ", s).strip()
+
+
+def search(title, channel="", artist="", track="", query="", voice_end=0):
     """Candidatas (texto, tempos das linhas ou None, se foi convertida de outro alfabeto) cujo nome da música aparece no título do vídeo."""
     base = clean_title(title)
     author = key(re.sub(r"(?i)( - topic|vevo)$", "", channel))
     queries = [f"{track} {artist}" if track else "", base, "" if author in key(base) else f"{base} {author}", query]
     # Títulos de vídeo trazem sobras; cada pedaço também é tentado sozinho.
-    queries += [p for p in re.split(r"\s[-–—|]\s|[|\"“”]", base) if len(key(p)) > 3]
-    queries = list(dict.fromkeys(key(q) for q in queries if key(q)))
+    queries += [p for p in re.split(r"\s[-–—|/]\s|[|\"“”【】]", base) if len(key(p)) > 3]
+    queries += [p for p in re.findall(r"[「『](.+?)[」』]", base)]
+    queries = list(dict.fromkeys(query_text(q) for q in queries if key(q)))
     haystack = f" {key(title)} {key(track)} "
+    joined = haystack.replace(" ", "")  # "Butter-Fly" e "Butterfly" são o mesmo nome
     found, errors = {}, 0
     for q in queries:
         url = "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": q})
@@ -88,17 +100,32 @@ def search(title, channel="", artist="", track="", query=""):
         for row in rows:
             name, original = key(clean_title(row.get("trackName") or "")), row.get("plainLyrics") or ""
             text = romanize(original)
-            converted = text != original
-            if name and f" {name} " in haystack and text.strip():
+            converted = text != original and japanese.MARK not in text
+            same = f" {name} " in haystack or (len(name) > 5 and name.replace(" ", "") in joined)
+            if name and same and text.strip():
                 timed = parse_lrc(romanize(row.get("syncedLyrics") or ""))
                 if timed:
                     times, text = [t for t, _ in timed], "\n".join(t for _, t in timed)
                     found.setdefault((key(text), round(times[0]), round(times[-1])), (text, times, converted))
+                    if voice_end and times[-1] > voice_end * 1.3:  # vídeo com versão curta: tenta só o começo da letra
+                        n = sum(t < voice_end - 1 for t in times)
+                        if n:
+                            short = "\n".join(t for _, t in timed[:n])
+                            found.setdefault((key(short), round(times[0]), n), (short, times[:n], converted))
                 else:
                     found.setdefault(key(text), (text, None, converted))
-    if errors == len(queries):
-        raise ConnectionError("LRCLIB fora do ar")
+    if errors and not found:
+        raise ConnectionError("O serviço de letras não respondeu. Tente de novo daqui a pouco")
     return list(found.values())
+
+
+def last_voice(vocals):
+    """Segundo em que a voz termina."""
+    x, sr = sf.read(vocals, dtype="float32", always_2d=True)
+    x = torch.from_numpy(x).mean(1)
+    level = x[:len(x) // sr * sr].reshape(-1, sr).square().mean(1).sqrt()
+    loud = (level > 0.01).nonzero()  # -40 dB
+    return int(loud[-1]) + 1 if len(loud) else 0
 
 
 def emissions(vocals):
@@ -153,6 +180,9 @@ def align(em, text):
             scores.append(score)
             ws.append({"w": w, "start": round(spans[a].start * sec, 2),
                        "end": round(spans[b - 1].end * sec, 2), "score": round(score, 2)})
+        for w in ws:
+            w["w"] = japanese.brazilian(w["w"])
+        raw = " ".join(w["w"] for w in ws) if japanese.MARK in raw else raw
         out.append({"text": raw, "start": ws[0]["start"], "end": ws[-1]["end"], "words": ws})
     # No total, palavra certa soma e palavra errada subtrai: evita letra incompleta ou com sobras.
     return out, sum(scores) / len(scores), sum(s - 0.2 for s in scores)

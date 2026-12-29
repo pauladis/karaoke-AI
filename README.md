@@ -56,7 +56,7 @@ Open **http://localhost**, or **http://localhost.karaoke** if you ran the option
 
 ## Limitations
 
-- **Languages:** Portuguese and English are the focus. Other alphabets are converted to Latin letters, with mixed results; Japanese is likely to come out wrong.
+- **Languages:** Portuguese and English are the focus. Japanese is written the way a Brazilian would read it (`chou ni natte` becomes `tchô ni nattê`). Other alphabets are converted to Latin letters, with mixed results.
 - **Lyrics timing:** when the voice is hard to recognize, lines use LRCLIB's timing and the word highlight is approximate.
 - **Vocal removal** is not perfect, and traces of the voice may remain.
 - **Downloads** can break when YouTube changes. Updating usually helps:
@@ -72,6 +72,7 @@ Open **http://localhost**, or **http://localhost.karaoke** if you ran the option
 | `app/main.py` | Web server, queue and library |
 | `app/pipeline.py` | Download and vocal separation |
 | `app/lyrics.py` | Lyrics search and alignment |
+| `app/japanese.py` | Japanese lyrics in Brazilian-friendly spelling |
 | `app/static/index.html` | Player and interface |
 | `data/` | Your songs and queue (not in git) |
 
