@@ -34,6 +34,8 @@ nav button[aria-selected=true]{color:#fff;border-color:var(--hot)}
 .err{color:#ff8d8d;font-size:13px;overflow-wrap:anywhere}
 .acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.acts button{padding:4px 9px;font-size:13px}
 progress{width:100%;height:5px;accent-color:var(--hot);display:block;margin-top:4px}
+#foot{padding:10px 14px;border-top:1px solid var(--line);display:none}
+button.danger{background:#4a1f25;color:#ffc9c9}button.danger:hover:not(:disabled){background:#6b2a33}
 .empty{color:var(--dim);padding:20px 0;text-align:center}
 dialog{background:var(--panel);color:#fff;border:1px solid var(--line);border-radius:12px;width:min(560px,92vw)}
 dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}
@@ -59,6 +61,7 @@ dialog textarea{width:100%;height:46vh;background:#0d0d12;border:1px solid var(-
   <form id="search"><input id="q" placeholder="Artista e música" aria-label="Buscar música" autocomplete="off"><button class="main">Buscar</button></form>
   <nav role="tablist"><button role="tab" data-tab="results">Busca</button><button role="tab" data-tab="queue">Fila</button><button role="tab" data-tab="library">Biblioteca</button></nav>
   <div id="list"></div>
+  <div id="foot"><button id="clear" class="danger">Limpar biblioteca</button></div>
 </aside>
 <dialog id="dlg"><h2 id="dlgt"></h2><div class="sub">Cole a letra, uma frase por linha. O tempo é acertado pela voz.</div>
   <textarea id="txt" aria-label="Letra"></textarea>
@@ -158,7 +161,7 @@ function draw(){
   const sig=JSON.stringify([tab,searching,results,state,song,entry]);if(sig===drawn)return;drawn=sig;
   document.querySelectorAll('nav button').forEach(b=>{b.setAttribute('aria-selected',b.dataset.tab===tab);
     if(b.dataset.tab==='queue')b.textContent=`Fila (${state.queue.length})`});
-  let items=[],empty='';
+  let items=[],empty='';$('foot').style.display=tab==='library'?'block':'none';
   if(tab==='results'){
     empty=searching?'Buscando…':results?'Nada encontrado':'Busque uma música para começar';
     items=searching?[]:(results||[]).map(r=>card(r,[btn('Pôr na fila',()=>add(r),'main')],
@@ -179,6 +182,13 @@ function draw(){
       s.status==='ready'&&btn(s.has_lyrics?'Trocar letra':'Colar letra',()=>edit(s)),
       s.status!=='processing'&&s.id!==song&&btn('Apagar',async()=>{if(confirm(`Apagar "${s.title}" do computador?`)){await api('DELETE','/api/songs/'+s.id);refresh()}})].filter(Boolean),status(s)))}
   $('list').replaceChildren(...(items.length?items:[el('div',{className:'empty',textContent:empty})]))}
+$('clear').onclick=async()=>{
+  const n=Object.keys(state.songs).length;
+  if(!confirm(`Apagar TUDO do computador?\n\n${n} música(s), com vídeos, áudios e letras, e também a fila.\nNão dá para desfazer.`))return;
+  $('clear').disabled=true;unload('Escolha uma música');waiting=false;
+  const r=await api('DELETE','/api/songs');$('clear').disabled=false;
+  if(r.ok)toast(`Biblioteca limpa: ${r.data.freed_mb} MB liberados`+(r.data.processing?'. A música em processamento será apagada ao terminar':''));
+  refresh()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;draw()});
 let searchNo=0;
 $('search').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const mine=++searchNo;

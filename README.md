@@ -10,7 +10,7 @@ The interface is in Portuguese.
 - **Vocals at 10%**, instruments at full volume, with a slider to change it while singing
 - **Synchronized lyrics**, timed against the singer's voice in that specific video
 - **Queue** that processes songs in the background and plays the next one automatically
-- **Library** of processed songs, ready to play instantly
+- **Library** of processed songs, ready to play instantly, with a button to delete everything from disk
 - **Manual fixes**: paste or replace lyrics, or shift their timing
 
 ## How it works

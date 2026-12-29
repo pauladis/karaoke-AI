@@ -1,10 +1,12 @@
 """Servidor do karaokê na rede local. Rode com: python -m app.main (--local: só neste PC)"""
 import ipaddress
 import json
+import os
 import re
 import shutil
 import sys
 import threading
+import time
 import traceback
 import uuid
 from contextlib import asynccontextmanager
@@ -20,8 +22,9 @@ from starlette.responses import PlainTextResponse
 from . import pipeline
 
 ROOT = Path(__file__).resolve().parent.parent
-SONGS = ROOT / "data" / "songs"
-QUEUE = ROOT / "data" / "queue.json"
+DATA = Path(os.environ.get("KARAOKE_DATA") or ROOT / "data")
+SONGS = DATA / "songs"
+QUEUE = DATA / "queue.json"
 MAX_SECONDS = 15 * 60
 NAMES = {"localhost.karaoke", "localhost"}
 SONGS.mkdir(parents=True, exist_ok=True)
@@ -49,6 +52,16 @@ def load():
         songs[song["id"]] = song
     if QUEUE.exists():
         queue.extend(e for e in json.loads(QUEUE.read_text(encoding="utf8")) if e["song"] in songs)
+
+
+def remove_folder(folder):
+    """Apaga a pasta. O Windows segura arquivos abertos, então insiste um pouco."""
+    for _ in range(10):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def next_job():
@@ -86,7 +99,11 @@ def worker():
             changes = {"status": "ready" if text is not None else "error", "error": message}
         with wake:
             song.update(changes, step=None, progress=None)
-            save(song)
+            if song.pop("discard", False):  # a biblioteca foi limpa durante o processamento
+                del songs[song["id"]]
+                remove_folder(folder)
+            else:
+                save(song)
 
 
 @asynccontextmanager
@@ -159,7 +176,8 @@ def state():
     with wake:
         hidden = ("new_lyrics",)
         return {"queue": list(queue),
-                "songs": {i: {k: v for k, v in s.items() if k not in hidden} for i, s in songs.items()}}
+                "songs": {i: {k: v for k, v in s.items() if k not in hidden}
+                          for i, s in songs.items() if not s.get("discard")}}
 
 
 @app.post("/api/queue")
@@ -171,6 +189,8 @@ def add(item: Add):
                 raise HTTPException(400, "Vídeo longo demais (máximo de 15 minutos)")
             song = songs[item.id] = {**item.model_dump(), "status": "waiting", "step": None, "progress": None,
                                      "error": None, "offset": 0, "has_lyrics": False}
+        elif song.pop("discard", False):  # pediu de novo antes de ela ser descartada
+            pass
         elif song["status"] == "error":
             song.update(status="waiting", error=None)
         save(song)
@@ -235,6 +255,27 @@ def delete(song_id: str):
         queue[:] = [e for e in queue if e["song"] != song_id]
         save_queue()
         shutil.rmtree(SONGS / song_id, ignore_errors=True)
+
+
+@app.delete("/api/songs")
+def clear():
+    """Apaga todas as músicas, letras e a fila."""
+    with wake:
+        queue.clear()
+        save_queue()
+        busy = {i for i, s in songs.items() if s["status"] == "processing"}
+        for i in busy:  # em uso agora: o processamento apaga quando terminar
+            songs[i]["discard"] = True
+            (SONGS / i / "meta.json").unlink(missing_ok=True)  # não volta se o app fechar antes
+        folders = [f for f in SONGS.iterdir() if f.is_dir() and f.name not in busy]
+        size = sum(f.stat().st_size for d in folders for f in d.rglob("*") if f.is_file())
+        for i in [i for i in songs if i not in busy]:
+            del songs[i]
+        stuck = [f.name for f in folders if not remove_folder(f)]
+    if stuck:
+        raise HTTPException(409, f"{len(stuck)} música(s) em uso não foram apagadas por completo. "
+                                 "Feche o player em outras abas e limpe de novo")
+    return {"freed_mb": round(size / 1e6), "processing": len(busy)}
 
 
 @app.get("/")
