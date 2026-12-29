@@ -11,6 +11,7 @@ The interface is in Portuguese.
 - **Synchronized lyrics**, timed against the singer's voice in that specific video
 - **Queue** that processes songs in the background and plays the next one automatically
 - **Library** of processed songs, ready to play instantly, with a button to delete everything from disk
+- **Phone page** where guests scan a QR code and add songs to the queue
 - **Manual fixes**: paste or replace lyrics, or shift their timing
 
 ## How it works
@@ -51,8 +52,15 @@ Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy 
 Open **http://localhost**, or **http://localhost.karaoke** if you ran the optional step.
 
 - Add `--local` to accept connections from this PC only.
-- Other devices on the network can use this PC's IP address, once the optional step has opened the port. The name works only on this PC.
-- There is no password: anyone on the network can change the queue and delete songs.
+- Other devices need the optional step above, which opens the port, and must use this PC's IP address. The `localhost.karaoke` name works only on this PC.
+
+### At a party
+
+1. On the TV, open `http://<PC address>` and enter the PIN shown on the PC's screen. This is needed only once per device.
+2. Press **Tocar**. From then on, the queue plays by itself.
+3. Guests scan the QR code on the TV, which opens `/fila`. There they can search, see the queue and add songs, and nothing else.
+
+Only this PC and devices that entered the PIN can play, skip, remove or delete songs. The PIN is stored in `data/access.json`; delete that file and restart to get a new one.
 
 ## Limitations
 
@@ -73,7 +81,8 @@ Open **http://localhost**, or **http://localhost.karaoke** if you ran the option
 | `app/pipeline.py` | Download and vocal separation |
 | `app/lyrics.py` | Lyrics search and alignment |
 | `app/japanese.py` | Japanese lyrics in Brazilian-friendly spelling |
-| `app/static/index.html` | Player and interface |
+| `app/static/index.html` | Main screen (PC and TV) |
+| `app/static/fila.html` | Guest page for phones |
 | `data/` | Your songs and queue (not in git) |
 
 ## Legal

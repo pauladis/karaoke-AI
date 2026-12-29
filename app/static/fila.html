@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#17171f"><title>Fila do karaokê</title>
+<style>
+:root{--line:#2b2b38;--dim:#a2a2b5;--hot:#ffd23f}*{box-sizing:border-box}
+body{margin:0;background:#0d0d12;color:#fff;font:16px/1.4 system-ui;padding-bottom:70px}
+header{position:sticky;top:0;background:#17171f;border-bottom:1px solid var(--line);padding:12px 14px;z-index:1}
+form{display:flex;gap:8px}input{flex:1;min-width:0;font:inherit;padding:12px;background:#0d0d12;color:#fff;border:1px solid var(--line);border-radius:9px}
+button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:12px 16px;background:var(--hot);color:#1a1500;cursor:pointer}button:disabled{background:#2a2a38;color:var(--dim)}
+button.plain{background:none;color:var(--hot);padding:8px 0}:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+main{padding:0 14px;max-width:640px;margin:auto}h2{font-size:17px;margin:20px 0 4px}
+.item{display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+.item img{width:84px;height:48px;object-fit:cover;border-radius:6px;background:#000;flex:none}.item>div{flex:1;min-width:0}
+.title{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.sub{color:var(--dim);font-size:14px}.item button{padding:10px 12px;flex:none}
+.empty{color:var(--dim);padding:14px 0}
+#toast{position:fixed;left:14px;right:14px;bottom:16px;background:#fff;color:#111;border-radius:9px;padding:13px;text-align:center;display:none}
+</style></head>
+<body><header><form id="f"><input id="q" type="search" placeholder="Artista e música" aria-label="Buscar música" autocomplete="off" enterkeyhint="search"><button>Buscar</button></form></header>
+<main><section id="found" hidden><h2>Resultados</h2><div id="results"></div><button class="plain" id="close">Fechar resultados</button></section>
+<section><h2 id="qt">Fila</h2><div id="queue"></div></section></main><div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id);let state={queue:[],songs:{}},drawn='',no=0;
+const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+function toast(m){$('toast').textContent=m;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',3500)}
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(Boolean));return e}
+async function api(url,body){
+  try{const r=await fetch(url,body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>null);if(!r.ok)throw Error(typeof j?.detail==='string'?j.detail:'Não deu certo. Tente de novo');return{ok:true,data:j}
+  }catch(e){toast(e instanceof TypeError?'O karaokê não respondeu. Você está no Wi-Fi da casa?':e.message);return{ok:false}}}
+const card=(s,sub,act)=>el('div',{className:'item'},el('img',{src:`https://i.ytimg.com/vi/${s.id}/mqdefault.jpg`,alt:'',loading:'lazy'}),
+  el('div',{},el('div',{className:'title',textContent:s.title}),el('div',{className:'sub',textContent:sub})),act);
+const status=s=>({ready:'Pronta',waiting:'Esperando para preparar',processing:'Preparando'+(s.progress!=null?` · ${s.step} ${Math.round(s.progress*100)}%`:'…'),error:'Não deu para baixar'})[s.status];
+async function refresh(){
+  if(document.hidden)return;
+  try{const r=await fetch('/api/state');if(!r.ok)return;state=await r.json()}catch{return}
+  const rows=state.queue.map(e=>state.songs[e.song]).filter(Boolean),sig=JSON.stringify(rows);if(sig===drawn&&drawn)return;drawn=sig;
+  $('qt').textContent=`Fila (${rows.length})`;
+  $('queue').replaceChildren(...(rows.length?rows.map((s,i)=>card(s,`${i+1}º · ${status(s)}`)):[el('div',{className:'empty',textContent:'A fila está vazia. Busque uma música!'})]))}
+$('f').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const mine=++no;$('q').blur();
+  $('found').hidden=false;$('results').replaceChildren(el('div',{className:'empty',textContent:'Buscando…'}));
+  const r=await api('/api/search?q='+encodeURIComponent(q));if(mine!==no)return;const rows=r.ok?r.data:[];
+  $('results').replaceChildren(...(rows.length?rows.map(s=>{
+    const b=el('button',{textContent:'Pôr na fila'});
+    b.onclick=async()=>{b.disabled=true;const a=await api('/api/queue',{id:s.id,title:s.title,channel:s.channel,duration:s.duration,query:q});
+      if(a.ok){b.textContent='Na fila';toast('Entrou na fila!');refresh()}else b.disabled=false};
+    return card(s,[s.channel,clock(s.duration),state.songs[s.id]?.status==='ready'&&'já pronta'].filter(Boolean).join(' · '),b)
+  }):[el('div',{className:'empty',textContent:r.ok?'Nada encontrado':'A busca falhou'})]))};
+$('close').onclick=()=>{no++;$('found').hidden=true;$('q').value=''};
+refresh();setInterval(refresh,3000);document.addEventListener('visibilitychange',refresh);
+</script></body></html>

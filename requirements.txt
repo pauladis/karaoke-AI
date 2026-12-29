@@ -10,3 +10,4 @@ uvicorn
 uroman
 cutlet
 unidic-lite
+segno
