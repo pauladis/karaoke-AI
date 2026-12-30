@@ -1,92 +1,170 @@
-# 🎤 Karaoke AI
+# 🎤 Karaokê
 
-A karaoke app that runs entirely on your own PC. Search for a song, and it downloads the video, turns the original vocals down, and shows lyrics that light up word by word.
+Um karaokê que roda no seu próprio PC. Você busca a música, e ele baixa o clipe, abaixa a voz do cantor e mostra a letra acendendo palavra por palavra.
 
-The interface is in Portuguese.
+- **Voz a 10%**, com os instrumentos no volume normal. Dá para mudar durante a música.
+- **Fila** que prepara as próximas músicas enquanto uma toca e passa sozinha para a seguinte.
+- **Celular:** os convidados leem um QR code e põem músicas na fila.
+- **Biblioteca:** cada música é preparada uma vez só. Depois, abre na hora.
 
-## Features
+## Instalar (só na primeira vez)
 
-- **Search** YouTube from the app and add songs to a queue
-- **Vocals at 10%**, instruments at full volume, with a slider to change it while singing
-- **Synchronized lyrics**, timed against the singer's voice in that specific video
-- **Queue** that processes songs in the background and plays the next one automatically
-- **Library** of processed songs, ready to play instantly, with a button to delete everything from disk
-- **Phone page** where guests scan a QR code and add songs to the queue
-- **Manual fixes**: paste or replace lyrics, or shift their timing
+Você não precisa saber programar: é copiar e colar. Você vai precisar de:
 
-## How it works
+- Um PC com Windows 10 ou 11 de 64 bits
+- Uns 6 GB livres no disco, mais o espaço das músicas
+- Internet boa, porque são alguns GB para baixar
 
-1. `yt-dlp` downloads the video (up to 1080p, 15 minutes at most).
-2. [Demucs](https://github.com/adefossez/demucs) splits the audio into vocals and instruments.
-3. [LRCLIB](https://lrclib.net) provides candidate lyrics.
-4. A speech model (torchaudio `MMS_FA`) aligns each candidate with the isolated vocals. The best match wins, and lyrics that do not fit the voice are rejected.
-5. The browser plays both audio tracks in sync. Audio is the clock; video and lyrics follow it.
+### 1. Baixe o karaokê
 
-Processing runs on the CPU, with no GPU needed. On a Ryzen 9 5900X, a new song takes roughly 3 minutes plus the download. Each song is processed only once.
+1. [Baixe o arquivo ZIP](https://github.com/pauladis/karaoke-AI/archive/refs/heads/main.zip).
+2. Clique nele com o botão direito e escolha **Extrair Tudo**.
+3. Abra a pasta extraída até encontrar uma chamada `karaoke-AI-main` que tenha o arquivo `requirements.txt` dentro.
+4. Mova essa pasta para o disco `C:` e mude o nome dela para `karaoke`.
 
-## Setup (Windows)
+No fim, o caminho deve ser `C:\karaoke`, com o `requirements.txt` logo dentro.
 
-You need Python 3.12 and [FFmpeg](https://ffmpeg.org) on the `PATH`. In the project folder:
+### 2. Instale os programas necessários
+
+Abra o menu Iniciar, digite **PowerShell** e aperte Enter. Vai abrir uma janela de texto. Copie cada linha abaixo, cole na janela com o botão direito do mouse e aperte Enter. Espere uma terminar antes de colar a próxima e, se o Windows pedir permissão, clique em **Sim**.
+
+```powershell
+winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
+```
+
+```powershell
+winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements
+```
+
+```powershell
+winget install -e --id Microsoft.VCRedist.2015+.x64 --accept-source-agreements --accept-package-agreements
+```
+
+Se aparecer que o programa já está instalado, tudo bem, siga em frente.
+
+**Agora feche a janela do PowerShell e abra outra.** Sem isso, o Windows não encontra os programas novos.
+
+### 3. Prepare o karaokê
+
+Na janela nova, cole uma linha por vez:
+
+```powershell
+cd C:\karaoke
+```
 
 ```powershell
 py -3.12 -m venv .venv
+```
+
+```powershell
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-The AI models are downloaded the first time they are used (over 1 GB).
+A última demora vários minutos e pode parecer parada. Ela terminou quando a linha `PS C:\karaoke>` aparecer de novo.
 
-### Optional: the `localhost.karaoke` address
+### 4. Libere a TV e os celulares (opcional)
 
-Run this once and accept the administrator prompt. It adds the name to the Windows `hosts` file and opens port 80 and name discovery (UDP 5353) to the local network only.
+Se for usar só o PC, pule este passo. Na mesma janela, cole a linha abaixo e clique em **Sim** quando o Windows pedir permissão:
 
 ```powershell
 Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\configurar-rede.ps1`""
 ```
 
-## Running
+Isso libera o karaokê no firewall, só para a sua rede, e cria o endereço `localhost.karaoke` no PC.
+
+## Ligar o karaokê
+
+Faça isto toda vez que for usar:
+
+1. Abra o **PowerShell** pelo menu Iniciar.
+2. Cole estas linhas, uma por vez:
+
+```powershell
+cd C:\karaoke
+```
 
 ```powershell
 .venv\Scripts\python.exe -m app.main
 ```
 
-Open **http://localhost**, or **http://localhost.karaoke** if you ran the optional step.
+3. Quando aparecer `Uvicorn running`, abra o navegador em **http://localhost**.
 
-- Add `--local` to accept connections from this PC only.
-- Other devices on the network open **http://karaoke.local**, once the optional step above has opened the ports. If a device does not support `.local` names (some TVs and older Android phones), use this PC's IP address. The `localhost.karaoke` name works only on this PC.
+**Deixe a janela do PowerShell aberta** enquanto usa o karaokê. Para desligar, feche a janela.
 
-### At a party
+Se o Windows perguntar sobre o firewall, clique em **Permitir**.
 
-1. On the TV, open `http://karaoke.local`.
-2. Press **Tocar**. From then on, the queue plays by itself.
-3. Guests scan the QR code on the TV, which opens `/fila`. There they can search, see the queue and add songs, with an optional name so everyone knows who asked for each one.
+## Cantar
 
-There is no password: anyone on the network who opens the main address instead of `/fila` can control the player and delete songs.
+1. Digite o artista e a música e clique em **Buscar**.
+2. Clique em **Pôr na fila** no clipe que quiser.
+3. Espere a música ficar pronta. O andamento aparece na aba **Fila**.
+4. Clique em **Tocar**. Daí em diante, a fila anda sozinha.
 
-## Limitations
+Cada música nova leva alguns minutos: uns 3 em um PC rápido, e mais em um PC simples. A primeira de todas demora mais, porque o karaokê baixa mais de 1 GB de arquivos de inteligência artificial.
 
-- **Languages:** Portuguese and English are the focus. Japanese is written the way a Brazilian would read it (`chou ni natte` becomes `tchô ni nattê`). Other alphabets are converted to Latin letters, with mixed results.
-- **Lyrics timing:** when the voice is hard to recognize, lines use LRCLIB's timing and the word highlight is approximate.
-- **Vocal removal** is not perfect, and traces of the voice may remain.
-- **Downloads** can break when YouTube changes. Updating usually helps:
+### Na festa, com TV e celulares
+
+O PC, a TV e os celulares precisam estar no mesmo Wi-Fi, e o passo 4 da instalação precisa ter sido feito.
+
+1. No navegador da TV, abra **http://karaoke.local** e clique em **Tocar** uma vez.
+2. Os convidados apontam a câmera do celular para o QR code na tela. Lá eles buscam músicas, põem na fila e, se quiserem, dizem o nome.
+
+Deixe algumas músicas prontas antes de o pessoal chegar. Não há senha: quem abrir o endereço da TV no celular também consegue pular e apagar músicas.
+
+### Ajustes
+
+- **Letra adiantada ou atrasada:** mude o número em **Letra**, embaixo do clipe. Positivo atrasa, negativo adianta.
+- **Letra errada ou faltando:** na aba **Biblioteca**, use **Buscar letra**, **Colar letra** ou **Trocar letra**.
+- **Liberar espaço:** na **Biblioteca**, use **Apagar** em uma música ou **Limpar biblioteca** para apagar todas.
+
+## Levar as músicas para outro PC
+
+As músicas prontas ficam em `C:\karaoke\data`. Com o karaokê desligado, copie essa pasta para dentro da pasta `karaoke` do outro PC.
+
+## Se algo der errado
+
+| O que acontece | O que fazer |
+| --- | --- |
+| `winget` não é reconhecido | Atualize o **Instalador de Aplicativo** na Microsoft Store e abra o PowerShell de novo |
+| `py` não é reconhecido | Feche o PowerShell e abra outro. Se continuar, reinicie o PC |
+| Aparece `requirements.txt` e "No such file" | A pasta está no lugar errado. Confira se existe `C:\karaoke\requirements.txt` |
+| O navegador não abre a página | Veja se a janela do PowerShell continua aberta e digite o endereço com `http://` |
+| Erro com `address` e `port 80` ao ligar | O karaokê já está ligado em outra janela, ou outro programa está usando a porta 80 |
+| A TV ou o celular não abre `karaoke.local` | Alguns aparelhos não aceitam esse nome. Use o QR code ou, na TV, o endereço de números explicado abaixo |
+| As músicas não baixam mais | O YouTube deve ter mudado. Desligue o karaokê e rode o comando de atualização abaixo |
+
+**Endereço de números:** rode `ipconfig` no PowerShell e procure **Endereço IPv4**, algo como `192.168.0.10`. Na TV, abra `http://` seguido desse número.
+
+**Atualizar o programa que baixa as músicas:** no PowerShell, depois de `cd C:\karaoke`:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -U yt-dlp
 ```
 
-## Project layout
+## Limitações
 
-| Path | Contents |
+- O foco é português e inglês. Letras em japonês aparecem escritas do jeito que um brasileiro lê; outros idiomas podem sair estranhos.
+- A separação da voz não é perfeita, e pode sobrar um pouco dela.
+- Vídeos de mais de 15 minutos não são aceitos.
+
+## Para quem programa
+
+O `yt-dlp` baixa o clipe, o [Demucs](https://github.com/adefossez/demucs) separa a voz (na CPU), o [LRCLIB](https://lrclib.net) fornece as letras candidatas e o modelo `MMS_FA`, do torchaudio, alinha cada uma com a voz isolada. A que melhor combina é usada. No navegador, o áudio é o relógio, e o vídeo e a letra o seguem.
+
+| Arquivo | Conteúdo |
 | --- | --- |
-| `app/main.py` | Web server, queue and library |
-| `app/pipeline.py` | Download and vocal separation |
-| `app/lyrics.py` | Lyrics search and alignment |
-| `app/japanese.py` | Japanese lyrics in Brazilian-friendly spelling |
-| `app/static/index.html` | Main screen (PC and TV) |
-| `app/static/fila.html` | Guest page for phones |
-| `data/` | Your songs and queue (not in git) |
+| `app/main.py` | Servidor, fila e biblioteca |
+| `app/pipeline.py` | Download e separação da voz |
+| `app/lyrics.py` | Busca e alinhamento das letras |
+| `app/japanese.py` | Letra japonesa com grafia brasileira |
+| `app/static/index.html` | Tela principal (PC e TV) |
+| `app/static/fila.html` | Página dos celulares |
+| `data/` | Músicas e fila (fora do git) |
 
-## Legal
+Com `--local` no fim do comando de ligar, só o próprio PC consegue acessar.
 
-For personal use. Downloading from YouTube goes against its Terms of Service, and songs and lyrics are protected by copyright. Do not redistribute the files this app creates.
+## Aviso legal
 
-Code licensed under the [Apache License 2.0](LICENSE).
+Para uso pessoal. Baixar vídeos do YouTube contraria os termos de serviço deles, e músicas e letras têm direitos autorais. Não distribua os arquivos que o karaokê cria.
+
+Código sob a [licença Apache 2.0](LICENSE).
