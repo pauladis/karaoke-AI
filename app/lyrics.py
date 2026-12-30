@@ -18,6 +18,8 @@ MIN_SCORE = 0.4  # sem tempos para comparar, só aceita letra bem reconhecida
 # Fração das linhas em que o alinhamento concorda com os tempos do LRCLIB.
 # Nos testes: letra certa de 0,43 a 0,96; letra de outra música até 0,15.
 MIN_AGREEMENT = 0.3
+THEME = re.compile(r"(?i)\b(ost|soundtrack|opening|ending|intro|theme( song)?|abertura|encerramento|tema|"
+                   r"trilha sonora|season \d+|\d+ª temporada|temporada \d+)\b")
 _model = None
 _uroman = None
 
@@ -79,11 +81,14 @@ def query_text(s):
 
 
 def search(title, channel="", artist="", track="", query="", voice_end=0):
-    """Candidatas (texto, tempos das linhas ou None, se foi convertida de outro alfabeto) cujo nome da música aparece no título do vídeo."""
+    """Candidatas (texto, tempos ou None, se foi convertida de outro alfabeto, se é bem identificada) cujo nome da música aparece no título do vídeo."""
     base = clean_title(title)
     author = key(re.sub(r"(?i)( - topic|vevo)$", "", channel))
     queries = [f"{track} {artist}" if track else "", base, "" if author in key(base) else f"{base} {author}", query]
-    queries.append(re.sub(r"(?i)\b(ost|soundtrack|opening|ending|abertura|encerramento|trilha sonora)\b", " ", base))
+    # Em abertura de série, o título traz o nome da série, e não o da música.
+    show = key(THEME.sub(" ", base)) if THEME.search(base) else ""
+    if show:
+        queries += [show, f"theme from {show}"]
     # Títulos de vídeo trazem sobras; cada pedaço também é tentado sozinho.
     queries += [p for p in re.split(r"\s[-–—|/]\s|[|\"“”【】]", base) if len(key(p)) > 3]
     queries += [p for p in re.findall(r"[「『](.+?)[」』]", base)]
@@ -91,6 +96,11 @@ def search(title, channel="", artist="", track="", query="", voice_end=0):
     haystack = f" {key(title)} {key(track)} "
     joined = haystack.replace(" ", "")  # "Butter-Fly" e "Butterfly" são o mesmo nome
     found, errors = {}, 0
+
+    def keep(name, text, times, converted, known):
+        old = found.get(name)
+        found[name] = (*old[:3], old[3] or known) if old else (text, times, converted, known)
+
     for q in queries:
         url = "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": q})
         try:
@@ -102,19 +112,25 @@ def search(title, channel="", artist="", track="", query="", voice_end=0):
             name, original = key(clean_title(row.get("trackName") or "")), row.get("plainLyrics") or ""
             text = romanize(original)
             converted = text != original and japanese.MARK not in text
+            # O artista está no vídeo, ou a letra diz ser o tema da série buscada.
+            credit, full = key(row.get("artistName") or ""), key(row.get("trackName") or "")
+            known = bool(credit) and f" {credit} " in f" {key(title)} {key(channel)} {key(artist)} "
+            known = known or bool(show) and (f"theme from {show}" in full or full.startswith(f"{show} theme"))
             same = f" {name} " in haystack or (len(name) > 5 and name.replace(" ", "") in joined)
+            about = key(f"{row.get('trackName')} {row.get('albumName')}")
+            same = same or (show and f" {show} " in f" {about} ")
             if name and same and text.strip():
                 timed = parse_lrc(romanize(row.get("syncedLyrics") or ""))
                 if timed:
                     times, text = [t for t, _ in timed], "\n".join(t for _, t in timed)
-                    found.setdefault((key(text), round(times[0]), round(times[-1])), (text, times, converted))
+                    keep((key(text), round(times[0]), round(times[-1])), text, times, converted, known)
                     if voice_end and times[-1] > voice_end * 1.3:  # vídeo com versão curta: tenta só o começo da letra
                         n = sum(t < voice_end - 1 for t in times)
                         if n:
                             short = "\n".join(t for _, t in timed[:n])
-                            found.setdefault((key(short), round(times[0]), n), (short, times[:n], converted))
+                            keep((key(short), round(times[0]), n), short, times[:n], converted, known)
                 else:
-                    found.setdefault(key(text), (text, None, converted))
+                    keep(key(text), text, None, converted, known)
     if errors and not found:
         raise ConnectionError("O serviço de letras não respondeu. Tente de novo daqui a pouco")
     return list(found.values())
@@ -199,6 +215,18 @@ def compare(lines, times):
     return offset, near(offset) / len(diffs)
 
 
+def fits(lines, score, agreement, known):
+    """Diz se a letra é mesmo dessa música, e não parecida por acaso."""
+    if score >= MIN_SCORE:
+        return True
+    agreement = agreement or 0
+    matches = round(agreement * len(lines))
+    if len(lines) < 20:  # com poucas linhas, letra errada chega a acertar 6 em 9 por acaso
+        need, share = (5, 0.5) if known else (7, 0.7)
+        return score >= 0.15 and matches >= need and agreement >= share
+    return agreement >= MIN_AGREEMENT and (score >= 0.15 or matches >= 20)
+
+
 def repair(lines, times, offset):
     """Linhas mal reconhecidas e fora do lugar passam a usar o tempo da letra pronta."""
     fixed = 0
@@ -220,17 +248,19 @@ def repair(lines, times, offset):
 def best(em, candidates):
     """Linhas da candidata que melhor combina com a voz, ou None."""
     top, choice = 0, None
-    for text, times, converted in candidates:
+    for text, times, converted, known in candidates:
         result = align(em, text)
         if not result:
             continue
         lines, score, total = result
         offset, agreement = compare(lines, times)
-        if score < MIN_SCORE and (agreement or 0) < MIN_AGREEMENT:
+        if not fits(lines, score, agreement, known):
             continue
         rank = max(total, 1) * (0.5 + (0.5 if agreement is None else agreement))
         if converted:  # entre iguais, prefere a letra que alguém já escreveu no nosso alfabeto
             rank *= 0.8
+        if known:
+            rank *= 1.5
         if rank > top:
             top, choice = rank, (lines, times, offset, agreement, score)
     if not choice:
