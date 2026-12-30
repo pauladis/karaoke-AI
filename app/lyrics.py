@@ -35,15 +35,21 @@ def key(s):
 
 def clean_title(s):
     s = re.sub(r"[\(\[].*?[\)\]]", " ", s)
-    s = re.sub(r"(?i)\b(ft|feat|part)\b\.?.*", " ", s)
+    s = re.sub(r"(?i)\b(ft\b\.?|feat\b\.?|part\.).*", " ", s)
     s = re.sub(r"(?i)\b(clipe|legendado|legendas?|letra|tradu[cç][aã]o|v[ií]deo|audio|áudio|official|oficial|music video|lyrics?|ao vivo|hd|4k)\b", " ", s)
     return re.sub(r"\s+", " ", s).strip(" -|")
+
+
+def foreign(text):
+    """Tem letra de outro alfabeto? Sinais como ª, º e ʼ aparecem em português e inglês e não contam."""
+    return any(c.isalpha() and c not in "ªºµ" and unicodedata.category(c) != "Lm"
+               and "LATIN" not in unicodedata.name(c, "LATIN") for c in text)
 
 
 def romanize(text):
     """Passa outros alfabetos para letras latinas, que o modelo reconhece e dá para cantar lendo."""
     global _uroman
-    if not any(c.isalpha() and "LATIN" not in unicodedata.name(c, "LATIN") for c in text):
+    if not foreign(text):
         return text
     if japanese.KANA.search(text):
         parts = (re.match(r"((?:\[[^\]]*\]\s*)*)(.*)", line) for line in text.splitlines())
@@ -51,7 +57,9 @@ def romanize(text):
     if _uroman is None:
         import uroman
         _uroman = uroman.Uroman()
-    return "\n".join(_uroman.romanize_string(line) for line in text.splitlines())
+    # Palavra por palavra, para não tirar os acentos do que já está no nosso alfabeto.
+    return "\n".join(" ".join(_uroman.romanize_string(w) if foreign(w) else w for w in line.split(" "))
+                     for line in text.splitlines())
 
 
 def has_words(line):
@@ -59,8 +67,13 @@ def has_words(line):
 
 
 def parse_lrc(synced):
-    rows = re.findall(r"^\[(\d+):([\d.]+)\] *(.*)$", synced, re.M)
-    return [(int(m) * 60 + float(s), t.strip()) for m, s, t in rows if has_words(t)]
+    """Linhas (segundo, texto) em ordem. Uma linha com vários tempos se repete em cada um."""
+    rows = []
+    for stamps, text in re.findall(r"^((?:\[\d+:\d+(?:\.\d+)?\][ \t]*)+)(.*)$", synced, re.M):
+        text = " ".join(re.sub(r"<\d+:[\d.]+>", " ", text).split())  # tempos por palavra
+        if has_words(text):
+            rows += [(int(m) * 60 + float(s), text) for m, s in re.findall(r"(\d+):([\d.]+)", stamps)]
+    return sorted(rows, key=lambda r: r[0])
 
 
 def fetch(url):
@@ -172,13 +185,18 @@ def align(em, text):
     toks, lines = [], []
     for raw in text.splitlines():
         raw = re.sub(r"\[.*?\]", " ", raw).strip()
-        words, new = [], [vocab["*"]]  # "*" absorve voz que não está na letra
+        words, new, loose = [], [vocab["*"]], ""  # "*" absorve voz que não está na letra
         for w in raw.split():
             ids = [vocab[c] for c in re.sub(r"[^a-z']", "", plain(w)) if c in vocab]
             if ids:
                 a = len(toks) + len(new)
-                words.append((w, a, a + len(ids)))
+                words.append((loose + w, a, a + len(ids)))
                 new += ids
+                loose = ""
+            elif words:  # número ou sinal não tem som para o modelo: acende junto com a palavra vizinha
+                words[-1] = (f"{words[-1][0]} {w}", *words[-1][1:])
+            else:
+                loose += w + " "
         if words:
             toks += new
             lines.append((raw, words))
@@ -198,7 +216,7 @@ def align(em, text):
             ws.append({"w": w, "start": round(spans[a].start * sec, 2),
                        "end": round(spans[b - 1].end * sec, 2), "score": round(score, 2)})
         for w in ws:
-            w["w"] = japanese.brazilian(w["w"])
+            w["w"] = " ".join(japanese.brazilian(part) for part in w["w"].split())
         raw = " ".join(w["w"] for w in ws) if japanese.MARK in raw else raw
         out.append({"text": raw, "start": ws[0]["start"], "end": ws[-1]["end"], "words": ws})
     # No total, palavra certa soma e palavra errada subtrai: evita letra incompleta ou com sobras.

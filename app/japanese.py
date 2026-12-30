@@ -12,7 +12,7 @@ SOUNDS = [
     (r"(?<=[aeiou])s(?=[aeiou])", "SS"),  # um "s" sozinho entre vogais soaria como "z"
     (r"y", "I"), (r"n(?=[pb])", "M"),
     (r"o[ou]", "Ô"), (r"ei|ee", "Ê"), (r"uu", "Ú"), (r"aa", "Á"), (r"ii", "Í"),
-    (r"e$", "Ê"), (r"o$", "Ô"),  # no fim da palavra, "e" e "o" soariam como "i" e "u"
+    (r"e(?![a-z])", "Ê"), (r"o(?![a-z])", "Ô"),  # no fim da palavra, "e" e "o" soariam como "i" e "u"
 ]
 SOUND = re.compile("|".join(f"({p})" for p, _ in SOUNDS))
 

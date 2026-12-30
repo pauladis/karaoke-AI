@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 
 import torch
 import yt_dlp
@@ -91,8 +92,9 @@ def process(song, folder, report):
         shutil.rmtree(work, ignore_errors=True)
     try:
         return find_lyrics(song, folder, report, artist, track)
-    except ConnectionError:
-        return False  # toca sem letra; dá para buscar de novo depois
+    except Exception:  # a música já está pronta: toca sem letra, e dá para buscar de novo depois
+        traceback.print_exc()
+        return False
 
 
 def find_lyrics(song, folder, report, artist="", track=""):

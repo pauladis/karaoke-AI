@@ -175,7 +175,18 @@ Finished songs are kept in `C:\karaoke\data`. With the karaoke turned off, copy 
 | `app/japanese.py` | Japanese lyrics in Brazilian spelling |
 | `app/static/index.html` | Main screen (PC and TV) |
 | `app/static/fila.html` | Phone page |
+| `tests/` | Automated tests |
 | `data/` | Songs and queue (not in git) |
+
+To run the tests, which take a few seconds and need no internet:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+```powershell
+.venv\Scripts\python.exe -m pytest
+```
 
 Add `--local` to the end of the start command to allow access only from the PC itself.
 
@@ -352,7 +363,18 @@ O `yt-dlp` baixa o clipe, o [Demucs](https://github.com/adefossez/demucs) separa
 | `app/japanese.py` | Letra japonesa com grafia brasileira |
 | `app/static/index.html` | Tela principal (PC e TV) |
 | `app/static/fila.html` | Página dos celulares |
+| `tests/` | Testes automáticos |
 | `data/` | Músicas e fila (fora do git) |
+
+Para rodar os testes, que levam alguns segundos e não usam internet:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+```powershell
+.venv\Scripts\python.exe -m pytest
+```
 
 Com `--local` no fim do comando de ligar, só o próprio PC consegue acessar.
 

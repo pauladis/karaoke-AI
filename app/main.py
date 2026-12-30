@@ -52,12 +52,18 @@ def save_queue():
 
 def load():
     for f in SONGS.glob("*/meta.json"):
-        song = json.loads(f.read_text(encoding="utf8"))
-        if song["status"] == "processing":  # o app fechou no meio
-            song["status"] = "waiting"
-        songs[song["id"]] = song
-    if QUEUE.exists():
-        queue.extend(e for e in json.loads(QUEUE.read_text(encoding="utf8")) if e["song"] in songs)
+        try:
+            song = json.loads(f.read_text(encoding="utf8"))
+            if song["status"] == "processing":  # o app fechou no meio
+                song["status"] = "waiting"
+            songs[song["id"]] = song
+        except (OSError, ValueError, KeyError, TypeError):  # arquivo estragado não impede de abrir o resto
+            traceback.print_exc()
+    try:
+        if QUEUE.exists():
+            queue.extend([e for e in json.loads(QUEUE.read_text(encoding="utf8")) if e["song"] in songs and e["entry"]])
+    except (OSError, ValueError, KeyError, TypeError):
+        traceback.print_exc()
 
 
 def remove_folder(folder):
@@ -75,41 +81,49 @@ def next_job():
     return next((songs[i] for i in order if i in songs and songs[i]["status"] == "waiting"), None)
 
 
+def work_once():
+    """Espera uma música para processar e cuida dela até o fim."""
+    with wake:
+        while not (song := next_job()):
+            wake.wait()
+        text = song.pop("new_lyrics", None)
+        song.update(status="processing", step="Preparando", progress=None, error=None)
+
+    def report(step, progress):
+        song.update(step=step, progress=progress)
+
+    folder, changes = SONGS / song["id"], {}
+    try:
+        if text == "":  # pedido para procurar de novo
+            if not pipeline.find_lyrics(song, folder, report):
+                raise ValueError("Não achei uma letra que combine com a voz")
+            changes["has_lyrics"] = True
+        elif text is not None:
+            pipeline.set_lyrics(folder, text, report)
+            changes["has_lyrics"] = True
+        else:
+            changes["has_lyrics"] = pipeline.process(song, folder, report)
+        changes["status"] = "ready"
+    except Exception as e:
+        traceback.print_exc()
+        message = re.sub(r"\x1b\[[0-9;]*m", "", str(e))[:300] or type(e).__name__
+        # Se só a letra falhou, a música continua tocável.
+        changes = {"status": "ready" if text is not None else "error", "error": message}
+    with wake:
+        song.update(changes, step=None, progress=None)
+        if song.pop("discard", False):  # a biblioteca foi limpa durante o processamento
+            del songs[song["id"]]
+            remove_folder(folder)
+        else:
+            try:
+                save(song)
+            except Exception:  # disco cheio, por exemplo: a fila continua
+                traceback.print_exc()
+
+
 def worker():
     while True:
-        with wake:
-            while not (song := next_job()):
-                wake.wait()
-            text = song.pop("new_lyrics", None)
-            song.update(status="processing", step="Preparando", progress=None, error=None)
-
-        def report(step, progress):
-            song.update(step=step, progress=progress)
-
-        folder, changes = SONGS / song["id"], {}
-        try:
-            if text == "":  # pedido para procurar de novo
-                if not pipeline.find_lyrics(song, folder, report):
-                    raise ValueError("Não achei uma letra que combine com a voz")
-                changes["has_lyrics"] = True
-            elif text is not None:
-                pipeline.set_lyrics(folder, text, report)
-                changes["has_lyrics"] = True
-            else:
-                changes["has_lyrics"] = pipeline.process(song, folder, report)
-            changes["status"] = "ready"
-        except Exception as e:
-            traceback.print_exc()
-            message = re.sub(r"\x1b\[[0-9;]*m", "", str(e))[:300] or type(e).__name__
-            # Se só a letra falhou, a música continua tocável.
-            changes = {"status": "ready" if text is not None else "error", "error": message}
-        with wake:
-            song.update(changes, step=None, progress=None)
-            if song.pop("discard", False):  # a biblioteca foi limpa durante o processamento
-                del songs[song["id"]]
-                remove_folder(folder)
-            else:
-                save(song)
+        work_once()
 
 
 def announce():
@@ -167,10 +181,10 @@ app.add_middleware(Gate)
 
 
 class Add(BaseModel):
-    id: str = Field(pattern=r"^[\w-]{11}$")
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
     title: str = Field(default="", max_length=300)
     channel: str = Field(default="", max_length=200)
-    duration: float = 0
+    duration: float = Field(default=0, ge=0, allow_inf_nan=False)
     query: str = Field(default="", max_length=200)  # o que a pessoa buscou; ajuda a achar a letra
     by: str = Field(default="", max_length=40)  # quem pôs na fila, se quiser dizer
 
@@ -180,7 +194,7 @@ class Lyrics(BaseModel):
 
 
 class Offset(BaseModel):
-    offset: float = Field(ge=-30, le=30)
+    offset: float = Field(ge=-30, le=30, allow_inf_nan=False)
 
 
 def get_song(song_id):
