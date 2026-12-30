@@ -2,6 +2,10 @@
 
 Um karaokê que roda no seu próprio PC. Você busca a música, e ele baixa o clipe, abaixa a voz do cantor e mostra a letra acendendo palavra por palavra.
 
+![Tela do karaokê: a letra acende palavra por palavra enquanto uma música nova entra na fila](docs/karaoke.gif)
+
+*Demonstração com uma cantiga popular e imagens ilustrativas. O preparo da música foi acelerado.*
+
 - **Voz a 10%**, com os instrumentos no volume normal. Dá para mudar durante a música.
 - **Fila** que prepara as próximas músicas enquanto uma toca e passa sozinha para a seguinte.
 - **Celular:** os convidados leem um QR code e põem músicas na fila.
