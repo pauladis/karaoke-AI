@@ -159,6 +159,10 @@ Finished songs are kept in `C:\karaoke\data`. With the karaoke turned off, copy 
 - Voice separation is not perfect, and a little of the voice may remain.
 - Videos longer than 15 minutes are not accepted.
 
+### System design
+
+![Diagram: phones add songs to the server on your PC, which downloads, splits the voice, finds and times the lyrics, and the TV plays the result](docs/system-design-en.svg)
+
 ### For programmers
 
 `yt-dlp` downloads the video, [Demucs](https://github.com/adefossez/demucs) separates the voice (on the CPU), [LRCLIB](https://lrclib.net) provides candidate lyrics, and torchaudio's `MMS_FA` model aligns each candidate with the isolated voice. The best match is used. In the browser, the audio is the clock, and the video and lyrics follow it.
@@ -331,6 +335,10 @@ As músicas prontas ficam em `C:\karaoke\data`. Com o karaokê desligado, copie 
 - O foco é português e inglês. Letras em japonês aparecem escritas do jeito que um brasileiro lê; outros idiomas podem sair estranhos.
 - A separação da voz não é perfeita, e pode sobrar um pouco dela.
 - Vídeos de mais de 15 minutos não são aceitos.
+
+### Desenho do sistema
+
+![Diagrama: os celulares põem músicas no servidor do seu PC, que baixa, separa a voz, acha a letra e acerta o tempo, e a TV toca o resultado](docs/system-design-pt.svg)
 
 ### Para quem programa
 

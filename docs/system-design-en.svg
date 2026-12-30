@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="System design" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif"><defs><marker id="a" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ffd23f"/></marker></defs><rect width="1200" height="630" rx="18" fill="#0d0d12"/><rect x="30" y="170" width="1140" height="310" rx="16" fill="#17171f" stroke="#45455a" stroke-width="1.5" stroke-dasharray="7 6"/>
+<text x="52" y="200" fill="#b4b4c6" font-size="16" font-weight="600">Your PC</text>
+<rect x="150" y="30" width="300" height="78" rx="12" fill="#2a2a38" stroke="#45455a" stroke-width="1.5"/><text x="300.0" y="64.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">Phones</text><text x="300.0" y="88.0" fill="#b4b4c6" font-size="14.5" text-anchor="middle">search and add songs</text>
+<rect x="700" y="30" width="350" height="78" rx="12" fill="#2a2a38" stroke="#45455a" stroke-width="1.5"/><text x="875.0" y="64.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">TV or PC browser</text><text x="875.0" y="88.0" fill="#b4b4c6" font-size="14.5" text-anchor="middle">plays video, audio and lyrics in sync</text>
+<rect x="150" y="210" width="900" height="74" rx="12" fill="#3a3216" stroke="#ffd23f" stroke-width="1.5"/><text x="600.0" y="242.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">Web server (FastAPI)</text><text x="600.0" y="266.0" fill="#e8dcae" font-size="14.5" text-anchor="middle">search, queue and library</text>
+<rect x="56" y="372" width="200" height="78" rx="12" fill="#2a2a38" stroke="#45455a" stroke-width="1.5"/><text x="156.0" y="406.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">1. Download</text><text x="156.0" y="430.0" fill="#b4b4c6" font-size="14.5" text-anchor="middle">yt-dlp</text>
+<rect x="278" y="372" width="200" height="78" rx="12" fill="#2a2a38" stroke="#45455a" stroke-width="1.5"/><text x="378.0" y="406.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">2. Split voice</text><text x="378.0" y="430.0" fill="#b4b4c6" font-size="14.5" text-anchor="middle">Demucs</text>
+<rect x="500" y="372" width="200" height="78" rx="12" fill="#2a2a38" stroke="#45455a" stroke-width="1.5"/><text x="600.0" y="406.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">3. Find lyrics</text><text x="600.0" y="430.0" fill="#b4b4c6" font-size="14.5" text-anchor="middle">by song title</text>
+<rect x="722" y="372" width="200" height="78" rx="12" fill="#2a2a38" stroke="#45455a" stroke-width="1.5"/><text x="822.0" y="406.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">4. Time lyrics</text><text x="822.0" y="430.0" fill="#b4b4c6" font-size="14.5" text-anchor="middle">MMS_FA speech model</text>
+<rect x="944" y="372" width="200" height="78" rx="12" fill="#1c3a36" stroke="#5fc9b8" stroke-width="1.5"/><text x="1044.0" y="406.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">Library</text><text x="1044.0" y="430.0" fill="#b5ddd6" font-size="14.5" text-anchor="middle">video, 2 audio tracks, lyrics</text>
+<path d="M256 411H273" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M478 411H495" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M700 411H717" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M922 411H939" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M300 108V204" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="312" y="146" fill="#ffd23f" font-size="14.5" text-anchor="start">add to queue</text>
+<path d="M875 210V114" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="887" y="146" fill="#ffd23f" font-size="14.5" text-anchor="start">ready song</text>
+<path d="M186 284V366" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="198" y="334" fill="#ffd23f" font-size="14.5" text-anchor="start">next in queue</text>
+<path d="M1024 372V290" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="1012" y="334" fill="#ffd23f" font-size="14.5" text-anchor="end">opens instantly next time</text>
+<rect x="56" y="530" width="200" height="74" rx="12" fill="#3a1d22" stroke="#d9707c" stroke-width="1.5"/><text x="156.0" y="562.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">YouTube</text><text x="156.0" y="586.0" fill="#e6bcc1" font-size="14.5" text-anchor="middle">search and videos</text>
+<rect x="500" y="530" width="200" height="74" rx="12" fill="#1d2b42" stroke="#7aa7e6" stroke-width="1.5"/><text x="600.0" y="562.0" fill="#fff" font-size="19" font-weight="600" text-anchor="middle">LRCLIB</text><text x="600.0" y="586.0" fill="#bfd0ea" font-size="14.5" text-anchor="middle">lyrics database</text>
+<path d="M156 530V456" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M600 530V456" fill="none" stroke="#ffd23f" stroke-width="2.5" marker-end="url(#a)"/></svg>
